@@ -16,12 +16,19 @@ const CarouselSlides = ({
 }) => {
   const [scrollContanierRef, setScrollContainerRef] =
     useState<HTMLDivElement | null>(null);
+  const hasAlignedRef = useRef(false);
 
   useEffect(() => {
-    scrollContanierRef?.scrollTo({
+    if (!scrollContanierRef || containerWidth <= 0) return;
+
+    // The first alignment happens right after mount, when the measured width
+    // becomes available. Do it instantly so the initial selection does not
+    // animate from the first slide. Later index changes keep the smooth scroll.
+    scrollContanierRef.scrollTo({
       left: (selected * containerWidth) / 2,
-      behavior: "smooth",
+      behavior: hasAlignedRef.current ? "smooth" : "auto",
     });
+    hasAlignedRef.current = true;
   }, [selected, scrollContanierRef, containerWidth]);
 
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);

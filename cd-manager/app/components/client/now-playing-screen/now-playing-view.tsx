@@ -647,6 +647,7 @@ const NowPlayingView = ({
               <ListItemButton
                 selected={viewTrack?.number === item.number}
                 disabled={capabilities.isPlaybackPending}
+                sx={{ alignItems: "center" }}
                 onClick={() => {
                   void actions.onSelectTrack(index).then((started) => {
                     if (started) setTracksOpen(false);
