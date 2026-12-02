@@ -127,16 +127,20 @@ container privileged. This is deliberate:
 ```json
 "player-1": {
   "capture": {
-    "device": "/host-dev/v4l/by-path/pci-0000:15:00.0-usb-0:1:1.0-video-index0"
+    "device": "/host-dev/v4l/by-path/pci-0000:15:00.0-usb-0:2:1.0-video-index0"
   }
 },
 "player-2": {
   "capture": {
-    "device": "/host-dev/v4l/by-path/pci-0000:38:00.3-usb-0:2:1.0-video-index0",
+    "device": "/host-dev/v4l/by-path/pci-0000:15:00.0-usb-0:1:1.0-video-index0",
     "inputFormat": "mjpeg"
   }
 }
 ```
+
+The paths above are the current cabling (both cards on the `15:00.0`
+controller). They are examples: run the identification script below to get the
+values for the actual USB ports.
 
 Because `/dev` is bind-mounted, a rescan that renumbers `videoN` updates the
 symlinks inside `/host-dev` automatically; the stream still opens the same
@@ -145,6 +149,43 @@ physical port. This survives reboots and `udev` rescans.
 It does **not** survive physically moving a cable to a different USB port: the
 port path changes, and the mapping must be updated. With two identical serials,
 that is unavoidable unless we add a content-based pairing step later.
+
+### Identifying capture devices after moving cables
+
+`scripts/identify-capture-devices.sh` lists the capture nodes behind each
+`by-path` link and maps them to `player-1` / `player-2` using the card
+capabilities:
+
+- `player-1` card: larger modes (YUYV 720x576, MJPEG up to 1920x1080) and a
+  `brightness` control.
+- `player-2` card: limited modes (YUYV 480x320, MJPEG 720x480) and no
+  `brightness` control.
+
+```bash
+# Inspect the running pod (default; needs kubectl).
+./scripts/identify-capture-devices.sh
+
+# Exit non-zero if config.json does not match the physical ports.
+./scripts/identify-capture-devices.sh --check
+
+# Rewrite the player-1 / player-2 device paths in config.json.
+./scripts/identify-capture-devices.sh --write
+
+# Run directly on the K3s node instead of going through the pod.
+./scripts/identify-capture-devices.sh --local
+```
+
+The default mode uses the running `composite-video-parser` pod, which already
+has `/host-dev` and `v4l2-ctl`. If both cards ever expose identical
+capabilities, the script warns that the mapping is a guess: power on one CD and
+compare `/frame?id=player-1` and `/frame?id=player-2`, then use `--write --force`
+if the guess is correct.
+
+`config.json` is baked into the image, so after `--write` rebuild and redeploy:
+
+```bash
+./scripts/deploy-remote-k3s.sh <REMOTE_USER> <REMOTE_HOST>
+```
 
 The second card only supports YUYV up to 480x320 but MJPEG up to 720x480. Its
 stream sets `inputFormat: "mjpeg"` so it captures natively at 720x480 instead of

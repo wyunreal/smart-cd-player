@@ -3,7 +3,7 @@
     "player-1": {
       "capture": {
         "id": "capturadora-a",
-        "device": "/host-dev/v4l/by-path/pci-0000:15:00.0-usb-0:1:1.0-video-index0",
+        "device": "/host-dev/v4l/by-path/pci-0000:15:00.0-usb-0:2:1.0-video-index0",
         "width": 720,
         "height": 480,
         "fps": 2,
@@ -31,7 +31,7 @@
     "player-2": {
       "capture": {
         "id": "capturadora-b",
-        "device": "/host-dev/v4l/by-path/pci-0000:38:00.3-usb-0:2:1.0-video-index0",
+        "device": "/host-dev/v4l/by-path/pci-0000:15:00.0-usb-0:1:1.0-video-index0",
         "inputFormat": "mjpeg",
         "width": 720,
         "height": 480,

@@ -221,6 +221,11 @@ accepts `--stream <id>` and `--url`.
 Deployment (k3s + Helm): see
 [`composite-video-parser/docs/kubernetes.md`](composite-video-parser/docs/kubernetes.md).
 
+The capture paths depend on the physical USB ports. After moving cables or
+rebooting, run `composite-video-parser/scripts/identify-capture-devices.sh`
+(add `--write` to update `config.json`, then redeploy). See
+[Identifying capture devices](composite-video-parser/docs/kubernetes.md#identifying-capture-devices-after-moving-cables).
+
 ## 🔧 Available Scripts
 
 ```bash
