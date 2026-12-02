@@ -45,6 +45,7 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
     lastPlayedSlots,
     setLastPlayedSlots,
     setSelectedVirtualNumber,
+    sendPlaybackSequence,
   } = useContext(DataRepositoryContext);
 
   const currentMode = commandDisplayState?.mode;
@@ -128,7 +129,7 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
 
       void run(`slot:${slot.number}`, async () => {
         try {
-          await client.sendOrder(sequence);
+          await sendPlaybackSequence(slot.playerRemoteIndex, sequence);
           const newLastPlayed = [...lastPlayedSlots];
           newLastPlayed[slot.playerIndex] = slot.slot;
           setLastPlayedSlots(newLastPlayed);
@@ -143,6 +144,7 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
       lastPlayedSlots,
       setLastPlayedSlots,
       setSelectedVirtualNumber,
+      sendPlaybackSequence,
       onClose,
       run,
     ],

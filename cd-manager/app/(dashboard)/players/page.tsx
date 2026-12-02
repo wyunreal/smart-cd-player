@@ -39,6 +39,7 @@ const Page = () => {
     setLastPlayedSlots,
     displayState,
     focusedPlayer,
+    sendPlaybackSequence,
   } = useContext(DataRepositoryContext);
 
   const isOff = displayState?.mode === "off";
@@ -92,7 +93,7 @@ const Page = () => {
 
   const handleTrackPlay = useCallback(
     (trackNumber: number) => {
-      if (!currentRemoteClient || !currentSlot || focusedPlayerIndex < 0) {
+      if (!currentRemoteClient || !currentSlot || focusedPlayer === null) {
         return;
       }
 
@@ -104,7 +105,7 @@ const Page = () => {
 
       void run(trackPlayKey(currentSlot.number, trackNumber), async () => {
         try {
-          await currentRemoteClient.sendOrder(sequence);
+          await sendPlaybackSequence(focusedPlayer, sequence);
           if (!isSameSlot) {
             const newLastPlayed = [...lastPlayedSlots];
             newLastPlayed[focusedPlayerIndex] = currentSlot.slot;
@@ -118,21 +119,23 @@ const Page = () => {
     [
       currentRemoteClient,
       currentSlot,
+      focusedPlayer,
       focusedPlayerIndex,
       lastPlayedSlots,
       setLastPlayedSlots,
       run,
+      sendPlaybackSequence,
     ],
   );
 
   const handleAlbumPlay = useCallback(() => {
-    if (!currentRemoteClient || !currentSlot || focusedPlayerIndex < 0) return;
+    if (!currentRemoteClient || !currentSlot || focusedPlayer === null) return;
 
     const sequence = getPlayDiscOrder(currentSlot.slot);
 
     void run(albumPlayKey(currentSlot.number), async () => {
       try {
-        await currentRemoteClient.sendOrder(sequence);
+        await sendPlaybackSequence(focusedPlayer, sequence);
         const newLastPlayed = [...lastPlayedSlots];
         newLastPlayed[focusedPlayerIndex] = currentSlot.slot;
         setLastPlayedSlots(newLastPlayed);
@@ -143,10 +146,12 @@ const Page = () => {
   }, [
     currentRemoteClient,
     currentSlot,
+    focusedPlayer,
     focusedPlayerIndex,
     lastPlayedSlots,
     setLastPlayedSlots,
     run,
+    sendPlaybackSequence,
   ]);
 
   const checkTrackPlaySupport = useCallback(

@@ -70,6 +70,7 @@ const NowPlayingConnected = () => {
     playerContent,
     playerDefinitions,
     irRemoteClients,
+    sendPlaybackSequence,
   } = useContext(DataRepositoryContext);
   const {
     muted,
@@ -157,16 +158,23 @@ const NowPlayingConnected = () => {
 
   const sendCommand = useCallback(
     (command: PlayerCommand) => {
-      if (!currentRemoteClient?.isCommandSupported(command)) return;
+      if (
+        playerIndex === null ||
+        !currentRemoteClient?.isCommandSupported(command)
+      ) {
+        return;
+      }
       void run(`command:${command}`, async () => {
         try {
-          await currentRemoteClient.sendOrder([{ command, delayAfterMs: 0 }]);
+          await sendPlaybackSequence(playerIndex, [
+            { command, delayAfterMs: 0 },
+          ]);
         } catch (error) {
           console.error("Failed to send command", error);
         }
       });
     },
-    [currentRemoteClient, run],
+    [currentRemoteClient, playerIndex, run, sendPlaybackSequence],
   );
 
   const isPlaying = displayState?.mode === "playing";
@@ -216,7 +224,12 @@ const NowPlayingConnected = () => {
 
   const handleSelectTrack = useCallback(
     (index: number): Promise<boolean> => {
-      if (!currentRemoteClient || index < 0 || index >= discTracks.length) {
+      if (
+        playerIndex === null ||
+        !currentRemoteClient ||
+        index < 0 ||
+        index >= discTracks.length
+      ) {
         return Promise.resolve(false);
       }
 
@@ -229,13 +242,19 @@ const NowPlayingConnected = () => {
 
       return run(`track:${index}`, async () => {
         try {
-          await currentRemoteClient.sendOrder(sequence);
+          await sendPlaybackSequence(playerIndex, sequence);
         } catch (error) {
           console.error("Failed to send command", error);
         }
       });
     },
-    [currentRemoteClient, discTracks.length, run],
+    [
+      currentRemoteClient,
+      discTracks.length,
+      playerIndex,
+      run,
+      sendPlaybackSequence,
+    ],
   );
 
   const albumArt =

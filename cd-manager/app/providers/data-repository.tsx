@@ -5,8 +5,16 @@ import { DEFINITIONS_COUNT } from "@/api/constants";
 import {
   createIrRemoteClient,
   IrRemoteClient,
+  type IrCommandSequenceItem,
 } from "@/api/player-remote/client";
-import { Cd, CdSlot, DisplayState, PlayerDefinition } from "@/api/types";
+import {
+  Cd,
+  CdSlot,
+  DisplayState,
+  PlayerCommand,
+  PlayerDefinition,
+} from "@/api/types";
+import { getPlayersToStop } from "@/lib/player-playback";
 import {
   buildVirtualLayouts,
   buildVisibleSlots,
@@ -100,6 +108,18 @@ export type LastPlayedStateProps = {
   setLastPlayedSlots: (slots: (number | null)[]) => void;
 };
 
+export type PlaybackCommandProps = {
+  /**
+   * Sends a playback sequence to `player`, stopping every other active player
+   * that is playing or paused first, so only one player stays in playback.
+   * Returns false when the target sequence is not supported.
+   */
+  sendPlaybackSequence: (
+    player: number,
+    sequence: IrCommandSequenceItem[],
+  ) => Promise<boolean>;
+};
+
 export type DisplayStateProps = {
   /** True once the first /display response has been processed. */
   displayLoaded: boolean;
@@ -130,6 +150,7 @@ type DataRepositoryContextProps = CdCollectionProps &
   PlayerContentProps &
   UnifiedPlayerViewProps &
   LastPlayedStateProps &
+  PlaybackCommandProps &
   DisplayStateProps;
 
 export const DataRepositoryContext = createContext<DataRepositoryContextProps>({
@@ -152,6 +173,7 @@ export const DataRepositoryContext = createContext<DataRepositoryContextProps>({
   lastPlayedSlots: [null, null, null],
   setLastPlayedSlots: () => {},
   displayLoaded: false,
+  sendPlaybackSequence: async () => false,
   readDisplaySnapshot: async () => ({}),
   displayState: null,
   playerDisplayStates: {},
@@ -215,6 +237,7 @@ export const DataRepositoryProvider = ({
     (IrRemoteClient | null)[]
   >([]);
   const [, setIrClientsVersion] = useState(0); // Add versions to force updates
+  const lastPlaybackPlayerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const clients: (IrRemoteClient | null)[] = [];
@@ -619,6 +642,47 @@ export const DataRepositoryProvider = ({
     return states;
   }, [displayLoaded, playerDefinitions, displayStreams]);
 
+  const sendPlaybackSequence = useCallback(
+    async (
+      player: number,
+      sequence: IrCommandSequenceItem[],
+    ): Promise<boolean> => {
+      const targetClient = irRemoteClients[player - 1];
+      if (!targetClient || !targetClient.canExecuteSequence(sequence)) {
+        return false;
+      }
+
+      const playersToStop = getPlayersToStop(
+        playerDefinitions,
+        playerDisplayStates,
+        player,
+        lastPlaybackPlayerRef.current,
+      );
+
+      await Promise.all(
+        playersToStop.map(async (otherPlayer) => {
+          const client = irRemoteClients[otherPlayer - 1];
+          if (!client?.isCommandSupported(PlayerCommand.Stop)) return;
+
+          try {
+            await client.sendOrder([
+              { command: PlayerCommand.Stop, delayAfterMs: 0 },
+            ]);
+          } catch (error) {
+            console.error(
+              `Failed to stop player ${otherPlayer} before playback`,
+              error,
+            );
+          }
+        }),
+      );
+
+      lastPlaybackPlayerRef.current = player;
+      return targetClient.sendOrder(sequence);
+    },
+    [irRemoteClients, playerDefinitions, playerDisplayStates],
+  );
+
   // Transport/power buttons follow the same precedence. With no playing/paused
   // player they fall back to the focused player.
   const commandPlayer = nowPlayingPlayer ?? focusedPlayer;
@@ -647,6 +711,7 @@ export const DataRepositoryProvider = ({
         lastPlayedSlots,
         setLastPlayedSlots,
         displayLoaded,
+        sendPlaybackSequence,
         readDisplaySnapshot,
         displayState,
         playerDisplayStates,

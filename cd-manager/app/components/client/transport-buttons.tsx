@@ -34,6 +34,7 @@ const TransportButtons = ({
     playerContent,
     commandPlayer,
     commandDisplayState,
+    sendPlaybackSequence,
   } = useContext(DataRepositoryContext);
   const playerIndex = player !== undefined ? player : commandPlayer;
   const displayState =
@@ -62,16 +63,18 @@ const TransportButtons = ({
 
   const sendCommand = useCallback(
     (command: PlayerCommand) => {
-      if (!currentRemoteClient) return;
+      if (!currentRemoteClient || playerIndex === null) return;
       void run(commandKey(command), async () => {
         try {
-          await currentRemoteClient.sendOrder([{ command, delayAfterMs: 0 }]);
+          await sendPlaybackSequence(playerIndex, [
+            { command, delayAfterMs: 0 },
+          ]);
         } catch (e) {
           console.error("Failed to send command", e);
         }
       });
     },
-    [currentRemoteClient, run],
+    [currentRemoteClient, playerIndex, run, sendPlaybackSequence],
   );
 
   const isCommandSupported = useCallback(

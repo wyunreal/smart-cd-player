@@ -24,6 +24,7 @@ const useMediaSession = () => {
     playerContent,
     commandDisplayState,
     irRemoteClients,
+    sendPlaybackSequence,
   } = useContext(DataRepositoryContext);
   const { audioContext } = useContext(AudioStreamContext);
 
@@ -238,9 +239,11 @@ const useMediaSession = () => {
     const canSend = currentRemoteClient && !isOff;
 
     const sendCommand = async (command: PlayerCommand) => {
-      if (!currentRemoteClient) return;
+      if (commandPlayer === null || !currentRemoteClient) return;
       try {
-        await currentRemoteClient.sendOrder([{ command, delayAfterMs: 0 }]);
+        await sendPlaybackSequence(commandPlayer, [
+          { command, delayAfterMs: 0 },
+        ]);
       } catch (e) {
         console.error("Media session: failed to send command", e);
       }
@@ -306,7 +309,14 @@ const useMediaSession = () => {
       setHandler("seekforward", null);
       setHandler("seekbackward", null);
     };
-  }, [currentRemoteClient, commandDisplayState, isFirstTrack, isLastTrack]);
+  }, [
+    commandPlayer,
+    commandDisplayState,
+    currentRemoteClient,
+    isFirstTrack,
+    isLastTrack,
+    sendPlaybackSequence,
+  ]);
 };
 
 export default useMediaSession;
