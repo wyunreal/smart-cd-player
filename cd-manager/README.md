@@ -1,6 +1,6 @@
-# CD Manager
+# Smart CD player
 
-Next.js application for the Smart CD Player project. It combines the web UI, the
+Next.js application for the Smart CD player project. It combines the web UI, the
 CD collection APIs and the multi-player slot management in one server.
 
 The app can manage up to 3 CD players and presents their slots as a single

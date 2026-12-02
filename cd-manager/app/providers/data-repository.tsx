@@ -78,6 +78,7 @@ export type PlayerSlot = {
 
 export type PlayerContentProps = {
   playerContent: PlayerSlot[][];
+  playerContentLoaded: boolean;
   refreshPlayerContent: () => void;
 };
 
@@ -162,6 +163,7 @@ export const DataRepositoryContext = createContext<DataRepositoryContextProps>({
   refreshPlayerDefinitions: () => {},
   irRemoteClients: [],
   playerContent: [[], [], []],
+  playerContentLoaded: false,
   refreshPlayerContent: () => {},
   virtualLayouts: [],
   visibleSlots: [],
@@ -700,6 +702,7 @@ export const DataRepositoryProvider = ({
         refreshPlayerDefinitions,
         irRemoteClients,
         playerContent,
+        playerContentLoaded,
         refreshPlayerContent,
         virtualLayouts,
         visibleSlots,

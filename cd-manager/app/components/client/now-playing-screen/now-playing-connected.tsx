@@ -21,6 +21,7 @@ import {
   parseTrackDuration,
 } from "@/lib/tracks";
 import NowPlayingView from "./now-playing-view";
+import SpectrumStrip from "./spectrum-strip";
 import type {
   NowPlayingActions,
   NowPlayingCapabilities,
@@ -359,6 +360,7 @@ const NowPlayingConnected = () => {
         actions={actions}
         capabilities={capabilities}
       />
+      <SpectrumStrip />
       {powerDialog}
     </>
   );

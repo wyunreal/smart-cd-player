@@ -2,7 +2,13 @@
 
 import { DataRepositoryContext } from "@/app/providers/data-repository";
 import { Box, Fade, Slider, Typography, useTheme } from "@mui/material";
-import React, { useCallback, useContext, useEffect, useState } from "react";
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import BottomSheet from "../../components/client/bottom-sheet";
 import useResizeObserver from "../../hooks/use-resize-observer";
 import PlayerSlots from "../../components/client/player-slots";
@@ -14,6 +20,7 @@ import {
   getPlayTrackOnDiskOrder,
 } from "@/api/player-remote/command-factory";
 import usePendingAction from "@/app/hooks/use-pending-action";
+import { findNowPlayingSlot } from "@/lib/now-playing-slot";
 import SpectrumBackground from "../../components/client/spectrum-background";
 
 const albumPlayKey = (slotNumber: number) => `album:${slotNumber}`;
@@ -38,7 +45,11 @@ const Page = () => {
     lastPlayedSlots,
     setLastPlayedSlots,
     displayState,
+    displayLoaded,
     focusedPlayer,
+    nowPlayingPlayer,
+    nowPlayingDisplayState,
+    playerContentLoaded,
     sendPlaybackSequence,
   } = useContext(DataRepositoryContext);
 
@@ -47,6 +58,38 @@ const Page = () => {
   const currentSlotNumber = currentSlot?.number ?? 0;
   const { width, resizeRef } = useResizeObserver();
   const theme = useTheme();
+  const hasAutoSelectedNowPlayingRef = useRef(false);
+
+  // When entering the players page, start on the disc that is currently
+  // playing or paused. This only happens once per page visit: afterwards the
+  // carousel is free to follow the user's selection.
+  useEffect(() => {
+    if (
+      hasAutoSelectedNowPlayingRef.current ||
+      !displayLoaded ||
+      !playerContentLoaded
+    ) {
+      return;
+    }
+
+    hasAutoSelectedNowPlayingRef.current = true;
+
+    const playingSlot = findNowPlayingSlot(
+      visibleSlots,
+      nowPlayingPlayer,
+      nowPlayingDisplayState,
+    );
+    if (playingSlot) {
+      setSelectedVirtualNumber(playingSlot.number);
+    }
+  }, [
+    displayLoaded,
+    nowPlayingDisplayState,
+    nowPlayingPlayer,
+    playerContentLoaded,
+    setSelectedVirtualNumber,
+    visibleSlots,
+  ]);
 
   const focusedPlayerIndex = focusedPlayer !== null ? focusedPlayer - 1 : -1;
   const currentRemoteClient =

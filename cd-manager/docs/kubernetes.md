@@ -1,6 +1,6 @@
 # Kubernetes Deployment Guide
 
-This guide explains how to deploy the Smart CD Player Manager to a Kubernetes cluster using Helm.
+This guide explains how to deploy the Smart CD player manager to a Kubernetes cluster using Helm.
 
 ## Prerequisites
 

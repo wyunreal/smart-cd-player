@@ -1,6 +1,4 @@
-"use server";
-
-import type { Viewport } from "next";
+import type { Metadata, Viewport } from "next";
 import * as React from "react";
 import { NextAppProvider } from "@toolpad/core/nextjs";
 import { AppRouterCacheProvider } from "@mui/material-nextjs/v15-appRouter";
@@ -14,9 +12,42 @@ import { theme } from "@/theme/theme";
 import { cookies } from "next/headers";
 import InitColorSchemeScript from "@mui/material/InitColorSchemeScript";
 import ThemeCookieSync from "./components/client/theme-cookie-sync";
+import ServiceWorkerRegistration from "./components/client/service-worker-registration";
+
+export const metadata: Metadata = {
+  applicationName: "Smart CD player",
+  title: "Smart CD player",
+  description: "Manage multiple CD players and your disc collection.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Smart CD player",
+  },
+  formatDetection: { telephone: false },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      {
+        url: "/icons/apple-touch-icon.png",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
+  },
+  other: {
+    "apple-mobile-web-app-capable": "yes",
+  },
+};
 
 export async function generateViewport(): Promise<Viewport> {
-  return { viewportFit: "cover" };
+  return {
+    viewportFit: "cover",
+    themeColor: "#3871E0",
+  };
 }
 
 const NAVIGATION: Navigation = [
@@ -84,6 +115,7 @@ export default async function RootLayout({
               authentication={AUTHENTICATION}
             >
               <ThemeCookieSync />
+              <ServiceWorkerRegistration />
               {children}
             </NextAppProvider>
           </AppRouterCacheProvider>

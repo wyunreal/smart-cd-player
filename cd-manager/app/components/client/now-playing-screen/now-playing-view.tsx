@@ -429,10 +429,12 @@ const NowPlayingView = ({
         flex: { xs: "0 0 auto", sm: "0 0 auto", lg: 1 },
         // Pin the stacked column to the bottom of the viewport. The disc is
         // the only flexible element, so when height is missing it is the part
-        // that gets cropped upwards.
+        // that gets cropped upwards. The dashboard subtracts the iOS
+        // home-indicator inset, so this section must subtract it too or the
+        // installed PWA gets a small vertical scroll.
         height: {
-          xs: "calc(100dvh - 18px)",
-          sm: "calc(100dvh - 10px)",
+          xs: "calc(100dvh - env(safe-area-inset-bottom) - 18px)",
+          sm: "calc(100dvh - env(safe-area-inset-bottom) - 10px)",
           lg: "auto",
         },
         width: "100%",
