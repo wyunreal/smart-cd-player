@@ -14,6 +14,7 @@ import MainActions from "../components/client/main-actions";
 import { DataRepositoryProvider } from "@/app/providers/data-repository";
 import { CdSelectionProvider } from "@/app/providers/cd-selection-context";
 import { AudioStreamProvider } from "@/app/providers/audio-stream-provider";
+import SpectrumStrip from "@/app/components/client/now-playing-screen/spectrum-strip";
 import MediaSessionBridge from "@/app/components/client/media-session-bridge";
 import { CdListDrawerProvider } from "@/app/components/client/now-playing-screen/now-playing-cd-list-context";
 
@@ -35,6 +36,10 @@ export default function Layout(props: { children: React.ReactNode }) {
   );
 
   const isHome = pathname === ROUTES.HOME;
+  const showSpectrumStrip =
+    pathname === ROUTES.HOME ||
+    pathname === ROUTES.PLAYER ||
+    pathname === ROUTES.COLLECTION;
 
   return (
     <AudioStreamProvider>
@@ -42,6 +47,7 @@ export default function Layout(props: { children: React.ReactNode }) {
         <DataRepositoryProvider>
           <CdListDrawerProvider>
             <MediaSessionBridge />
+            {showSpectrumStrip && <SpectrumStrip />}
             <DashboardLayout
           slots={{
             toolbarAccount: ToolbarAccountOverride,

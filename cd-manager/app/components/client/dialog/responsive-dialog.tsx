@@ -5,7 +5,14 @@ import useTheme from "@mui/material/styles/useTheme";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { DialogContextProvider } from "./dialog-context";
 import { TransitionProps } from "@mui/material/transitions";
-import { AppBar, DialogTitle, IconButton, Slide } from "@mui/material";
+import {
+  AppBar,
+  DialogTitle,
+  IconButton,
+  Slide,
+  type SxProps,
+  type Theme,
+} from "@mui/material";
 import { CloseIcon } from "@/app/icons";
 import type {} from "@mui/material/themeCssVarsAugmentation";
 import useResizeObserver from "@/app/hooks/use-resize-observer";
@@ -23,6 +30,8 @@ type FullScreenDialogProps = {
   noScroll?: boolean;
   headless?: boolean;
   adaptToContentInMobile?: boolean;
+  /** Selector for the element that should receive focus after the open transition. */
+  autoFocusSelector?: string;
   children: React.ReactNode;
 };
 
@@ -45,14 +54,109 @@ const ResponsiveDialog = ({
   noScroll,
   headless,
   adaptToContentInMobile,
+  autoFocusSelector,
   children,
 }: FullScreenDialogProps) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
 
   const { height, resizeRef } = useResizeObserver();
+  const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const [viewport, setViewport] = React.useState<{
+    height: number;
+    offsetTop: number;
+  } | null>(null);
 
   const mobileAdapt = isMobile && adaptToContentInMobile;
+
+  // MUI locks the body, but the dashboard scroll container is <main>. Without
+  // this, a scroll gesture inside the dialog can chain to the page behind it.
+  React.useEffect(() => {
+    if (!isOpen || typeof window === "undefined") return;
+
+    const main = document.querySelector<HTMLElement>("main");
+    if (!main) return;
+
+    const previousOverflow = main.style.overflow;
+    const previousOverscrollBehavior = main.style.overscrollBehavior;
+    const previousTouchAction = main.style.touchAction;
+    main.style.overflow = "hidden";
+    main.style.overscrollBehavior = "none";
+    main.style.touchAction = "none";
+
+    return () => {
+      main.style.overflow = previousOverflow;
+      main.style.overscrollBehavior = previousOverscrollBehavior;
+      main.style.touchAction = previousTouchAction;
+    };
+  }, [isOpen]);
+
+  // iOS can still chain a touch scroll past an overflow-hidden ancestor. Allow
+  // touch scrolling only when the gesture starts inside the dialog's scroll
+  // container; block it everywhere else while the dialog is open.
+  React.useEffect(() => {
+    if (!isOpen) return;
+
+    const blockBackgroundTouch = (event: TouchEvent) => {
+      const container = scrollContainerRef.current;
+      if (
+        container &&
+        event.target instanceof Node &&
+        container.contains(event.target)
+      ) {
+        return;
+      }
+      event.preventDefault();
+    };
+
+    document.addEventListener("touchmove", blockBackgroundTouch, {
+      passive: false,
+    });
+    return () => {
+      document.removeEventListener("touchmove", blockBackgroundTouch);
+    };
+  }, [isOpen]);
+
+  React.useEffect(() => {
+    if (!isMobile || typeof window === "undefined") return;
+
+    const visualViewport = window.visualViewport;
+    if (!visualViewport) return;
+
+    const update = () => {
+      setViewport({
+        height: visualViewport.height,
+        offsetTop: visualViewport.offsetTop,
+      });
+    };
+
+    update();
+    visualViewport.addEventListener("resize", update);
+    visualViewport.addEventListener("scroll", update);
+
+    return () => {
+      visualViewport.removeEventListener("resize", update);
+      visualViewport.removeEventListener("scroll", update);
+    };
+  }, [isMobile]);
+
+  const mobileContainerSx: SxProps<Theme> =
+    isMobile && (mobileAdapt || viewport)
+      ? {
+          "& .MuiDialog-container": {
+            ...(mobileAdapt ? { alignItems: "flex-end" } : {}),
+            ...(viewport
+              ? {
+                  position: "fixed",
+                  left: 0,
+                  right: 0,
+                  top: `${viewport.offsetTop}px`,
+                  height: `${viewport.height}px`,
+                }
+              : {}),
+          },
+        }
+      : {};
 
   return (
     <DialogContextProvider>
@@ -62,22 +166,26 @@ const ResponsiveDialog = ({
         onClose={onClose}
         TransitionComponent={Transition}
         transitionDuration={350}
+        TransitionProps={{
+          onEntered: () => {
+            if (!autoFocusSelector) return;
+            document
+              .querySelector<HTMLElement>(autoFocusSelector)
+              ?.focus();
+          },
+        }}
         sx={{
-          ...(mobileAdapt && {
-            "& .MuiDialog-container": {
-              alignItems: "flex-end",
-            },
-          }),
+          ...mobileContainerSx,
           "& .MuiDialog-paper": isMobile
             ? mobileAdapt
               ? {
                   margin: 0,
                   width: "100%",
-                  maxHeight: "90dvh",
+                  maxHeight: "90%",
                   borderRadius: "16px 16px 0 0",
                   backgroundColor: theme.vars.palette.section.background,
                 }
-              : { borderRadius: 0 }
+              : { borderRadius: 0, overflow: "hidden" }
             : {
                 width: "600px",
                 height:
@@ -122,6 +230,7 @@ const ResponsiveDialog = ({
           </Box>
         )}
         <Box
+          ref={scrollContainerRef}
           sx={{
             backgroundColor: theme.vars.palette.section.background,
             paddingY:
@@ -132,14 +241,14 @@ const ResponsiveDialog = ({
                 : isMobile
                   ? "16px"
                   : `${2 * PADDING}px`,
-            minHeight: isMobile
-              ? mobileAdapt
-                ? "50px"
-                : noHeader || headless
-                  ? "100dvh"
-                  : `calc(100dvh - ${TITLE_BAR_HEIGHT}px)`
-              : "300px",
+            paddingBottom:
+              isMobile && !noPadding
+                ? "calc(16px + env(safe-area-inset-bottom))"
+                : undefined,
+            minHeight: isMobile ? (mobileAdapt ? "50px" : 0) : "300px",
+            flex: isMobile && !mobileAdapt ? 1 : undefined,
             overflowY: (isMobile && noPadding) || noScroll ? "hidden" : "auto",
+            overscrollBehavior: "contain",
             display: "flex",
             flexDirection: "column",
             scrollbarWidth: "none",

@@ -15,31 +15,17 @@ import {
   visualizationStyles,
   type VisualizationStyle,
 } from "./visualizations";
+import {
+  emitVisualizationChange,
+  loadVisualization,
+  nextVisualization,
+  saveVisualization,
+  SPECTRUM_VISUALIZATION_EVENT,
+} from "./visualization-state";
 
 const CHILDREN_HIDE_DELAY_MS = 5000;
 const CHILDREN_FADE_DURATION_MS = 600;
 const AUDIO_SIGNAL_THRESHOLD = 5;
-const STORAGE_KEY = "spectrum-visualization";
-
-const loadVisualization = (): VisualizationStyle => {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored && visualizationStyles.includes(stored as VisualizationStyle)) {
-      return stored as VisualizationStyle;
-    }
-  } catch {
-    // silent fail
-  }
-  return visualizationStyles[0];
-};
-
-const saveVisualization = (style: VisualizationStyle) => {
-  try {
-    localStorage.setItem(STORAGE_KEY, style);
-  } catch {
-    // silent fail
-  }
-};
 
 type SpectrumBackgroundProps = {
   children: React.ReactNode;
@@ -52,6 +38,8 @@ const SpectrumBackground = ({
 }: SpectrumBackgroundProps) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  // In the installed PWA the bottom SpectrumStrip is the only visualiser.
+  const isStandalone = useMediaQuery("(display-mode: standalone)");
   const barCount = isMobile ? 16 : 32;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animationRef = useRef<number>(0);
@@ -60,12 +48,23 @@ const SpectrumBackground = ({
   const [visualization, setVisualization] = useState<VisualizationStyle>(loadVisualization);
 
   const handleToggleVisualization = useCallback(() => {
-    setVisualization((prev) => {
-      const idx = visualizationStyles.indexOf(prev);
-      const next = visualizationStyles[(idx + 1) % visualizationStyles.length];
-      saveVisualization(next);
-      return next;
-    });
+    const next = nextVisualization(visualization);
+    setVisualization(next);
+    saveVisualization(next);
+    emitVisualizationChange(next);
+  }, [visualization]);
+
+  useEffect(() => {
+    const sync = (event: Event) => {
+      const next = (event as CustomEvent<VisualizationStyle>).detail;
+      if (visualizationStyles.includes(next)) {
+        setVisualization(next);
+      }
+    };
+
+    window.addEventListener(SPECTRUM_VISUALIZATION_EVENT, sync);
+    return () =>
+      window.removeEventListener(SPECTRUM_VISUALIZATION_EVENT, sync);
   }, []);
 
   const [isAudioActive, setIsAudioActive] = useState(false);
@@ -88,8 +87,13 @@ const SpectrumBackground = ({
   // Observe DOM mutations in children to detect content changes
   useEffect(() => {
     const container = childrenContainerRef.current;
-    if (!container || !isAudioActive || visualization === "none") {
-      // No audio → always show children, clear any pending timer
+    if (
+      !container ||
+      isStandalone ||
+      !isAudioActive ||
+      visualization === "none"
+    ) {
+      // No audio or no player spectrum → always show children.
       if (hideTimerRef.current !== null) {
         clearTimeout(hideTimerRef.current);
         hideTimerRef.current = null;
@@ -118,7 +122,7 @@ const SpectrumBackground = ({
         hideTimerRef.current = null;
       }
     };
-  }, [isAudioActive, visualization, resetHideTimer]);
+  }, [isAudioActive, isStandalone, visualization, resetHideTimer]);
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -183,6 +187,8 @@ const SpectrumBackground = ({
   }, [theme.palette.primary.main, barCount, analyserLeft, analyserRight, visualization]);
 
   useEffect(() => {
+    if (isStandalone) return;
+
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -203,28 +209,30 @@ const SpectrumBackground = ({
       cancelAnimationFrame(animationRef.current);
       observer.disconnect();
     };
-  }, [draw, analyserLeft, analyserRight]);
+  }, [draw, analyserLeft, analyserRight, isStandalone]);
 
   return (
     <Box
-      onClick={handleToggleVisualization}
+      onClick={isStandalone ? undefined : handleToggleVisualization}
       sx={{
         position: "relative",
-        cursor: "pointer",
+        cursor: isStandalone ? "default" : "pointer",
         ...sx,
       }}
     >
-      <canvas
-        ref={canvasRef}
-        style={{
-          position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-          pointerEvents: "none",
-        }}
-      />
-      <Fade in={childrenVisible} timeout={CHILDREN_FADE_DURATION_MS}>
+      {!isStandalone && (
+        <canvas
+          ref={canvasRef}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            pointerEvents: "none",
+          }}
+        />
+      )}
+      {isStandalone ? (
         <Box
           ref={childrenContainerRef}
           sx={{
@@ -236,7 +244,21 @@ const SpectrumBackground = ({
         >
           {children}
         </Box>
-      </Fade>
+      ) : (
+        <Fade in={childrenVisible} timeout={CHILDREN_FADE_DURATION_MS}>
+          <Box
+            ref={childrenContainerRef}
+            sx={{
+              position: "relative",
+              flex: 1,
+              zIndex: 1,
+              px: "8px",
+            }}
+          >
+            {children}
+          </Box>
+        </Fade>
+      )}
     </Box>
   );
 };

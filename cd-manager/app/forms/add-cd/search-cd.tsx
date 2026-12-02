@@ -141,7 +141,6 @@ const SearchCdForm = ({
             id="barCode"
             label="Bar Code"
             name="barCode"
-            autoFocus
             value={barCode}
             onChange={(e) => {
               setBarCode(e.target.value);

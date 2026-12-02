@@ -59,6 +59,7 @@ const useAddCdFlow = () => {
         title="Add CD"
         isOpen={isAddCdFlowOpen}
         onClose={closeDialog}
+        autoFocusSelector="#barCode"
       >
         <Flow<AddCdData, Cd | null>
           steps={[
