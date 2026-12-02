@@ -1,6 +1,6 @@
 {
   "name": "smart-cd",
-  "version": "1.0.180",
+  "version": "1.0.182",
   "scripts": {
     "dev": "next dev",
     "start": "next start",
