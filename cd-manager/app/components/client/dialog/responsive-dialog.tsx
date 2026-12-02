@@ -91,29 +91,116 @@ const ResponsiveDialog = ({
     };
   }, [isOpen]);
 
-  // iOS can still chain a touch scroll past an overflow-hidden ancestor. Allow
-  // touch scrolling only when the gesture starts inside the dialog's scroll
-  // container; block it everywhere else while the dialog is open.
+  // iOS can still bounce the page behind the dialog when the dialog content
+  // has nothing to scroll. Allow touch scrolling only when the gesture starts
+  // on a real scrollable element inside the dialog and it is not already at
+  // the corresponding edge. Interactive controls (inputs, sliders) keep their
+  // native touch handling.
   React.useEffect(() => {
     if (!isOpen) return;
 
-    const blockBackgroundTouch = (event: TouchEvent) => {
+    let startX = 0;
+    let startY = 0;
+    let scroller: HTMLElement | null = null;
+    let isSliderGesture = false;
+    let isTextGesture = false;
+
+    const isSlider = (target: EventTarget | null): boolean =>
+      target instanceof Element &&
+      Boolean(target.closest('[role="slider"], .MuiSlider-root'));
+
+    const isTextControl = (target: EventTarget | null): boolean =>
+      target instanceof Element &&
+      Boolean(
+        target.closest(
+          'input:not([type="range"]), textarea, [contenteditable="true"]',
+        ),
+      );
+
+    const findScroller = (target: EventTarget | null): HTMLElement | null => {
       const container = scrollContainerRef.current;
       if (
-        container &&
-        event.target instanceof Node &&
-        container.contains(event.target)
+        !container ||
+        !(target instanceof Node) ||
+        !container.contains(target) ||
+        !(target instanceof Element)
       ) {
-        return;
+        return null;
       }
-      event.preventDefault();
+
+      let element: HTMLElement | null = target as HTMLElement;
+      while (element) {
+        const overflowY = window.getComputedStyle(element).overflowY;
+        if (
+          (overflowY === "auto" ||
+            overflowY === "scroll" ||
+            overflowY === "overlay") &&
+          element.scrollHeight > element.clientHeight
+        ) {
+          return element;
+        }
+        if (element === container) break;
+        element = element.parentElement;
+      }
+      return null;
     };
 
-    document.addEventListener("touchmove", blockBackgroundTouch, {
+    const handleTouchStart = (event: TouchEvent) => {
+      const container = scrollContainerRef.current;
+      const touch = event.touches[0];
+      startX = touch?.clientX ?? 0;
+      startY = touch?.clientY ?? 0;
+
+      const insideContent =
+        !!container &&
+        event.target instanceof Node &&
+        container.contains(event.target);
+
+      isSliderGesture = insideContent && isSlider(event.target);
+      isTextGesture = insideContent && isTextControl(event.target);
+      scroller = findScroller(event.target);
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      // Vertical sliders need all their touch movement.
+      if (isSliderGesture) return;
+
+      const touch = event.touches[0];
+      if (!touch) return;
+
+      const deltaX = startX - touch.clientX;
+      const deltaY = startY - touch.clientY;
+
+      // Horizontal movement inside a text field is caret/selection, not a
+      // page scroll.
+      if (isTextGesture && Math.abs(deltaX) > Math.abs(deltaY)) {
+        return;
+      }
+
+      if (!scroller) {
+        event.preventDefault();
+        return;
+      }
+
+      const maxScrollTop = scroller.scrollHeight - scroller.clientHeight;
+      const atTop = scroller.scrollTop <= 0;
+      const atBottom = scroller.scrollTop >= maxScrollTop - 1;
+
+      if ((deltaY < 0 && atTop) || (deltaY > 0 && atBottom)) {
+        event.preventDefault();
+      }
+    };
+
+    document.addEventListener("touchstart", handleTouchStart, {
+      passive: true,
+    });
+    document.addEventListener("touchmove", handleTouchMove, {
       passive: false,
     });
+
     return () => {
-      document.removeEventListener("touchmove", blockBackgroundTouch);
+      document.removeEventListener("touchstart", handleTouchStart);
+      document.removeEventListener("touchmove", handleTouchMove);
     };
   }, [isOpen]);
 

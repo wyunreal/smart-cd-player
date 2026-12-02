@@ -1,4 +1,4 @@
-# Smart CD Player
+# Smart CD player
 
 A modern web application to manage multiple CD players and your disc collection. Built with Next.js 15, React 19, and Material-UI (MUI) v6.
 
