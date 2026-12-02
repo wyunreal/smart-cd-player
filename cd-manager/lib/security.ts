@@ -1,4 +1,5 @@
 import path from "path";
+import { BlockList, isIP } from "net";
 
 /**
  * Builds a Set of allowed origins from environment variables.
@@ -24,9 +25,32 @@ const buildAllowedOrigins = (
 };
 
 /**
+ * Private networks that are safe to address directly from the manager:
+ * RFC1918 IPv4 and IPv6 ULA. Hostnames are never resolved here, so DNS
+ * cannot be used to smuggle a public address past the allowlist.
+ */
+const PRIVATE_NETWORKS = new BlockList();
+PRIVATE_NETWORKS.addSubnet("10.0.0.0", 8, "ipv4");
+PRIVATE_NETWORKS.addSubnet("172.16.0.0", 12, "ipv4");
+PRIVATE_NETWORKS.addSubnet("192.168.0.0", 16, "ipv4");
+PRIVATE_NETWORKS.addSubnet("fc00::", 7, "ipv6");
+
+const isPrivateNetworkAddress = (hostname: string): boolean => {
+  const address =
+    hostname.startsWith("[") && hostname.endsWith("]")
+      ? hostname.slice(1, -1)
+      : hostname;
+  const family = isIP(address);
+  if (family === 4) return PRIVATE_NETWORKS.check(address, "ipv4");
+  if (family === 6) return PRIVATE_NETWORKS.check(address, "ipv6");
+  return false;
+};
+
+/**
  * Validates a URL against the proxy allowlist.
  * Allowed origins: COMPOSITE_VIDEO_PARSER_URL + ALLOWED_PROXY_ORIGINS (comma-separated).
- * Also allows any .local mDNS hostname (local network devices discovered via Avahi).
+ * Also allows .local mDNS hostnames and literal private addresses (RFC1918 IPv4
+ * and IPv6 ULA) so local devices can be addressed when mDNS is unavailable.
  * Only http: and https: schemes are permitted.
  */
 export const isAllowedProxyUrl = (url: string): boolean => {
@@ -37,6 +61,10 @@ export const isAllowedProxyUrl = (url: string): boolean => {
     }
     // Allow .local mDNS hostnames (local network hardware devices)
     if (parsed.hostname.toLowerCase().endsWith(".local")) {
+      return true;
+    }
+    // Allow direct private-network addresses (e.g. when mDNS is broken)
+    if (isPrivateNetworkAddress(parsed.hostname)) {
       return true;
     }
     const allowed = buildAllowedOrigins(

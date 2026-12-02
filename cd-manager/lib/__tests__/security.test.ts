@@ -46,7 +46,40 @@ describe("isAllowedProxyUrl", () => {
     expect(
       isAllowedProxyUrl("http://metadata.google.internal/computeMetadata/v1/"),
     ).toBe(false);
-    expect(isAllowedProxyUrl("http://10.0.0.1:9090/internal")).toBe(false);
+    expect(isAllowedProxyUrl("http://203.0.113.10:9090/internal")).toBe(false);
+  });
+
+  it("allows literal private IPv4 addresses automatically", async () => {
+    delete process.env.COMPOSITE_VIDEO_PARSER_URL;
+    delete process.env.ALLOWED_PROXY_ORIGINS;
+    const { isAllowedProxyUrl } = await loadModule();
+
+    expect(isAllowedProxyUrl("http://192.168.68.56/commands")).toBe(true);
+    expect(isAllowedProxyUrl("http://10.0.0.5:3000/remote")).toBe(true);
+    expect(isAllowedProxyUrl("http://172.16.0.1/commands")).toBe(true);
+    expect(isAllowedProxyUrl("http://172.31.255.255:8080/remote")).toBe(true);
+  });
+
+  it("allows literal IPv6 ULA addresses automatically", async () => {
+    delete process.env.COMPOSITE_VIDEO_PARSER_URL;
+    delete process.env.ALLOWED_PROXY_ORIGINS;
+    const { isAllowedProxyUrl } = await loadModule();
+
+    expect(isAllowedProxyUrl("http://[fc00::1]/commands")).toBe(true);
+  });
+
+  it("rejects public or non-RFC1918 IP addresses", async () => {
+    delete process.env.COMPOSITE_VIDEO_PARSER_URL;
+    delete process.env.ALLOWED_PROXY_ORIGINS;
+    const { isAllowedProxyUrl } = await loadModule();
+
+    expect(isAllowedProxyUrl("http://8.8.8.8/commands")).toBe(false);
+    expect(isAllowedProxyUrl("http://172.32.0.1/commands")).toBe(false);
+    expect(
+      isAllowedProxyUrl("http://169.254.169.254/latest/meta-data"),
+    ).toBe(false);
+    expect(isAllowedProxyUrl("http://127.0.0.1:3000/")).toBe(false);
+    expect(isAllowedProxyUrl("http://[2001:db8::1]/commands")).toBe(false);
   });
 
   it("rejects non-http/https schemes", async () => {
@@ -66,12 +99,12 @@ describe("isAllowedProxyUrl", () => {
     expect(isAllowedProxyUrl("")).toBe(false);
   });
 
-  it("rejects non-.local URLs when no allowlist is configured", async () => {
+  it("rejects public IP URLs when no allowlist is configured", async () => {
     delete process.env.COMPOSITE_VIDEO_PARSER_URL;
     delete process.env.ALLOWED_PROXY_ORIGINS;
     const { isAllowedProxyUrl } = await loadModule();
 
-    expect(isAllowedProxyUrl("http://192.168.1.100:4000/commands")).toBe(false);
+    expect(isAllowedProxyUrl("http://203.0.113.10:4000/commands")).toBe(false);
   });
 
   it("allows .local mDNS URLs automatically", async () => {
