@@ -95,12 +95,12 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
       if (top < viewTop + margin) {
         container.scrollTo({
           top: Math.max(0, top - margin),
-          behavior: "smooth",
+          behavior: "auto",
         });
       } else if (bottom > viewBottom - margin) {
         container.scrollTo({
           top: Math.max(0, bottom - container.clientHeight + margin),
-          behavior: "smooth",
+          behavior: "auto",
         });
       }
     });
