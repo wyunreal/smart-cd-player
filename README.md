@@ -7,6 +7,7 @@ A modern web application to manage multiple CD players and your disc collection.
 - **Unified Player View**: All configured CD players are presented as one virtual changer
 - **Capacity-Based Slot Numbering**: Player 1 uses slots 1..capacity, Player 2 continues after it, and so on
 - **Multiple Player Management**: Manage up to 3 CD players with different capacities
+- **State-Aware Master Power**: Checks every active player's `/display` state before toggling, turns on only the players that are off, and surfaces display errors without sending commands
 - **CD Collection**: Organize and search through your complete disc collection
 - **Album Information**: Automatic fetching of album information, including cover art
 - **Responsive Interface**: Optimized experience for mobile and desktop devices

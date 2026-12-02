@@ -13,7 +13,19 @@ import {
   getPlayTrackOrder,
   getPlayTrackOnDiskOrder,
 } from "@/api/player-remote/command-factory";
+import usePendingAction from "@/app/hooks/use-pending-action";
 import SpectrumBackground from "../../components/client/spectrum-background";
+
+const albumPlayKey = (slotNumber: number) => `album:${slotNumber}`;
+const trackPlayKey = (slotNumber: number, trackNumber: number) =>
+  `track:${slotNumber}:${trackNumber}`;
+
+const parseTrackPlayKey = (pendingKey: string | null) => {
+  if (pendingKey === null || !pendingKey.startsWith("track:")) return null;
+
+  const [, slotNumber, trackNumber] = pendingKey.split(":");
+  return { slotNumber: Number(slotNumber), trackNumber: Number(trackNumber) };
+};
 
 const Page = () => {
   const {
@@ -38,6 +50,17 @@ const Page = () => {
   const focusedPlayerIndex = focusedPlayer !== null ? focusedPlayer - 1 : -1;
   const currentRemoteClient =
     focusedPlayerIndex >= 0 ? irRemoteClients[focusedPlayerIndex] : null;
+  const { pendingKey, run } = usePendingAction();
+  const isPlaybackPending = pendingKey !== null;
+  const pendingAlbumSlotNumber = pendingKey?.startsWith("album:")
+    ? Number(pendingKey.slice("album:".length))
+    : null;
+  const pendingTrackPlay = parseTrackPlayKey(pendingKey);
+  const pendingTrackNumber =
+    pendingTrackPlay !== null &&
+    pendingTrackPlay.slotNumber === currentSlot?.number
+      ? pendingTrackPlay.trackNumber
+      : null;
 
   const selectedVisibleIndex = currentSlot?.index ?? 0;
   const [sliderIndex, setSliderIndex] = useState(selectedVisibleIndex);
@@ -68,7 +91,7 @@ const Page = () => {
   ]);
 
   const handleTrackPlay = useCallback(
-    async (trackNumber: number) => {
+    (trackNumber: number) => {
       if (!currentRemoteClient || !currentSlot || focusedPlayerIndex < 0) {
         return;
       }
@@ -79,16 +102,18 @@ const Page = () => {
         ? getPlayTrackOrder(trackNumber)
         : getPlayTrackOnDiskOrder(currentSlot.slot, trackNumber);
 
-      try {
-        await currentRemoteClient.sendOrder(sequence);
-        if (!isSameSlot) {
-          const newLastPlayed = [...lastPlayedSlots];
-          newLastPlayed[focusedPlayerIndex] = currentSlot.slot;
-          setLastPlayedSlots(newLastPlayed);
+      void run(trackPlayKey(currentSlot.number, trackNumber), async () => {
+        try {
+          await currentRemoteClient.sendOrder(sequence);
+          if (!isSameSlot) {
+            const newLastPlayed = [...lastPlayedSlots];
+            newLastPlayed[focusedPlayerIndex] = currentSlot.slot;
+            setLastPlayedSlots(newLastPlayed);
+          }
+        } catch (e) {
+          console.error("Failed to sequence commands", e);
         }
-      } catch (e) {
-        console.error("Failed to sequence commands", e);
-      }
+      });
     },
     [
       currentRemoteClient,
@@ -96,28 +121,32 @@ const Page = () => {
       focusedPlayerIndex,
       lastPlayedSlots,
       setLastPlayedSlots,
+      run,
     ],
   );
 
-  const handleAlbumPlay = useCallback(async () => {
+  const handleAlbumPlay = useCallback(() => {
     if (!currentRemoteClient || !currentSlot || focusedPlayerIndex < 0) return;
 
     const sequence = getPlayDiscOrder(currentSlot.slot);
 
-    try {
-      await currentRemoteClient.sendOrder(sequence);
-      const newLastPlayed = [...lastPlayedSlots];
-      newLastPlayed[focusedPlayerIndex] = currentSlot.slot;
-      setLastPlayedSlots(newLastPlayed);
-    } catch (e) {
-      console.error("Failed to sequence commands", e);
-    }
+    void run(albumPlayKey(currentSlot.number), async () => {
+      try {
+        await currentRemoteClient.sendOrder(sequence);
+        const newLastPlayed = [...lastPlayedSlots];
+        newLastPlayed[focusedPlayerIndex] = currentSlot.slot;
+        setLastPlayedSlots(newLastPlayed);
+      } catch (e) {
+        console.error("Failed to sequence commands", e);
+      }
+    });
   }, [
     currentRemoteClient,
     currentSlot,
     focusedPlayerIndex,
     lastPlayedSlots,
     setLastPlayedSlots,
+    run,
   ]);
 
   const checkTrackPlaySupport = useCallback(
@@ -199,6 +228,8 @@ const Page = () => {
                       items={visibleSlots}
                       selectedIndex={currentSlot?.index ?? 0}
                       isPlayDiskButtonVisible={isPlayDiskButtonVisible}
+                      isPlaybackPending={isPlaybackPending}
+                      pendingAlbumSlotNumber={pendingAlbumSlotNumber}
                       handleSelectedSlotChange={(index) => {
                         const item = visibleSlots[index];
                         if (item) setSelectedVirtualNumber(item.number);
@@ -272,6 +303,8 @@ const Page = () => {
                       }}
                       onTrackPlay={handleTrackPlay}
                       isTrackPlaySupported={checkTrackPlaySupport}
+                      isPlaybackPending={isPlaybackPending}
+                      pendingTrackNumber={pendingTrackNumber}
                     />
                   </BottomSheet>
                 )}

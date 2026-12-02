@@ -1,4 +1,9 @@
 import { PlayerCommand, PlayerDefinition } from "../types";
+import {
+    getCommandCacheKey as buildCommandCacheKey,
+    readCommandCache,
+    writeCommandCache,
+} from "./command-cache";
 
 type CommandResponse = {
     status?: "success" | "failure";
@@ -18,8 +23,12 @@ export type IrCommandSequenceItem = {
 };
 
 export type IrRemoteClient = {
-    /** Returns true when the command list was fetched successfully. */
-    init: () => Promise<boolean>;
+    /**
+     * Loads the command list from the one-hour cache when possible, or fetches
+     * it from the device. `force` bypasses the cache. Returns true only when
+     * the list is available.
+     */
+    init: (force?: boolean) => Promise<boolean>;
     sendOrder: (sequence: IrCommandSequenceItem[]) => Promise<boolean>;
     isCommandSupported: (command: PlayerCommand) => boolean;
     canExecuteSequence: (sequence: IrCommandSequenceItem[]) => boolean;
@@ -51,6 +60,14 @@ export const createIrRemoteClient = (definition: PlayerDefinition): IrRemoteClie
             return null;
         }
     };
+
+    const getCommandCacheKey = (deviceName: string): string | null =>
+        buildCommandCacheKey({
+            remoteDeviceId: definition.remoteDeviceId,
+            commandsUrl: definition.irCommandsUrl,
+            sendCommandUrl: definition.irSendCommandUrl,
+            deviceName,
+        });
 
     const createRequestId = (): string => {
         if (
@@ -110,21 +127,10 @@ export const createIrRemoteClient = (definition: PlayerDefinition): IrRemoteClie
         );
     };
 
-    const init = async (): Promise<boolean> => {
-        if (!definition.irCommandsUrl) {
-            console.warn("IR Remote Client: No irCommandsUrl configured.");
-            return false;
-        }
-
-        // Attempt to extract device name from send URL
-        const deviceName = getDeviceName();
-        if (!deviceName) {
-            if (definition.active) {
-                console.warn("IR Remote Client: Could not determine device name from irSendCommandUrl.");
-            }
-            return false;
-        }
-
+    const fetchCommands = async (
+        deviceName: string,
+        cacheKey: string | null,
+    ): Promise<boolean> => {
         const commandsUrl = getCommandsApiUrl();
         if (!commandsUrl) return false;
 
@@ -144,14 +150,80 @@ export const createIrRemoteClient = (definition: PlayerDefinition): IrRemoteClie
             const commands = parseCommandList(data);
             if (!commands) {
                 console.warn("IR Remote Client: Invalid command list response", data);
+                availableCommands.clear();
                 return false;
             }
 
             applyCommands(commands, deviceName);
+            writeCommandCache(cacheKey, commands);
             return true;
         } catch (error) {
             handleNetworkError(error, "fetching commands");
+            availableCommands.clear();
             return false;
+        }
+    };
+
+    /**
+     * Loads the cached command list when it is still fresh. With `force`, the
+     * device is queried again even if the cache is valid.
+     */
+    const init = async (force = false): Promise<boolean> => {
+        if (!definition.irCommandsUrl) {
+            console.warn("IR Remote Client: No irCommandsUrl configured.");
+            return false;
+        }
+
+        // Attempt to extract device name from send URL
+        const deviceName = getDeviceName();
+        if (!deviceName) {
+            if (definition.active) {
+                console.warn("IR Remote Client: Could not determine device name from irSendCommandUrl.");
+            }
+            return false;
+        }
+
+        const cacheKey = getCommandCacheKey(deviceName);
+        if (!force) {
+            const cached = readCommandCache(cacheKey);
+            if (cached) {
+                applyCommands(cached.commands, deviceName);
+                return true;
+            }
+        }
+
+        return fetchCommands(deviceName, cacheKey);
+    };
+
+    /**
+     * Ensures the command list is available before emitting anything. It is a
+     * cheap cache read while the one-hour entry is valid, and re-reads the
+     * device when the entry is missing, deleted or expired.
+     */
+    const ensureCommands = async (): Promise<void> => {
+        if (!definition.irCommandsUrl) {
+            throw new Error("IR Remote Client: No irCommandsUrl configured.");
+        }
+
+        const deviceName = getDeviceName();
+        if (!deviceName) {
+            throw new Error(
+                "IR Remote Client: Could not determine the device name.",
+            );
+        }
+
+        const cacheKey = getCommandCacheKey(deviceName);
+        const cached = readCommandCache(cacheKey);
+        if (cached) {
+            applyCommands(cached.commands, deviceName);
+            return;
+        }
+
+        const success = await fetchCommands(deviceName, cacheKey);
+        if (!success) {
+            throw new Error(
+                "IR Remote Client: command list unavailable; command not sent.",
+            );
         }
     };
 
@@ -164,6 +236,19 @@ export const createIrRemoteClient = (definition: PlayerDefinition): IrRemoteClie
         if (!deviceName) {
             throw new Error(
                 "IR Remote Client: Could not determine the device name.",
+            );
+        }
+
+        await ensureCommands();
+
+        const unsupported = sequence.filter(
+            (item) => !availableCommands.has(item.command),
+        );
+        if (unsupported.length > 0) {
+            throw new Error(
+                `IR Remote Client: command not available: ${unsupported
+                    .map((item) => item.command)
+                    .join(", ")}.`,
             );
         }
 
@@ -224,14 +309,12 @@ export const createIrRemoteClient = (definition: PlayerDefinition): IrRemoteClie
         return availableCommands.has(command);
     };
 
-    const canExecuteSequence = (sequence: IrCommandSequenceItem[]): boolean => {
-        const supported = sequence.every(item => isCommandSupported(item.command));
-        if (!supported) {
-            const unsupported = sequence.filter(item => !isCommandSupported(item.command));
-            console.warn("IR Remote Client: Sequence not supported. Unsupported commands:", unsupported);
-        }
-        return supported;
-    };
+    // This is a render-path predicate: it must stay side-effect free. Before
+    // `init()` finishes (or when the player is offline) the command set is
+    // empty, so logging here would flood the console with false negatives.
+    // `sendOrder` still validates the sequence and reports missing commands.
+    const canExecuteSequence = (sequence: IrCommandSequenceItem[]): boolean =>
+        sequence.every((item) => isCommandSupported(item.command));
 
     return {
         init,
@@ -242,18 +325,23 @@ export const createIrRemoteClient = (definition: PlayerDefinition): IrRemoteClie
 };
 
 /**
- * Broadcast the power toggle to every player with an IR client.
+ * Send the power toggle to the requested players.
  *
- * The remotes only expose a single PowerSwitch (toggle) command, so when the
- * players are off this turns them all on, and when they are on it turns them
- * all off.
+ * The remotes only expose a single PowerSwitch (toggle) command, so callers
+ * must include only the players whose state needs to change. Returns the
+ * remote indexes whose command could not be sent.
  */
-export const sendPowerToAllPlayers = async (
+export const sendPowerToPlayers = async (
     clients: (IrRemoteClient | null)[],
-): Promise<void> => {
+    players: number[],
+): Promise<number[]> => {
+    const failures: number[] = [];
+
     await Promise.all(
-        clients.map(async (client) => {
+        players.map(async (player) => {
+            const client = clients[player - 1];
             if (!client?.isCommandSupported(PlayerCommand.PowerSwitch)) {
+                failures.push(player);
                 return;
             }
 
@@ -262,8 +350,14 @@ export const sendPowerToAllPlayers = async (
                     { command: PlayerCommand.PowerSwitch, delayAfterMs: 0 },
                 ]);
             } catch (error) {
-                console.error("Failed to send power command", error);
+                console.error(
+                    `Failed to send power command to player ${player}`,
+                    error,
+                );
+                failures.push(player);
             }
         }),
     );
+
+    return failures.sort((a, b) => a - b);
 };

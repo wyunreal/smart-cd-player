@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Box,
+  CircularProgress,
   Divider,
   IconButton,
   List,
@@ -15,6 +16,7 @@ import {
 import { alpha } from "@mui/material/styles";
 import { AlbumIcon, ListIcon } from "@/app/icons";
 import ResponsiveDialog from "../dialog/responsive-dialog";
+import PlayingIndicator from "../playing-indicator";
 import CdDisc, { type DiscPhase } from "./cd-disc";
 import PlaybackControls from "./playback-controls";
 import type {
@@ -314,7 +316,16 @@ const NowPlayingView = ({
     height: number;
   } | null>(null);
 
-  const { hasDisc, album, track, tracks, mode, volume, muted } = data;
+  const {
+    hasDisc,
+    album,
+    track,
+    tracks,
+    mode,
+    volume,
+    muted,
+    pendingTrackIndex,
+  } = data;
 
   const isPresent = mode === "playing" || mode === "paused";
   const [discPhase, setDiscPhase] = useState<DiscPhase>(
@@ -635,12 +646,19 @@ const NowPlayingView = ({
             <Box key={item.number}>
               <ListItemButton
                 selected={viewTrack?.number === item.number}
+                disabled={capabilities.isPlaybackPending}
                 onClick={() => {
-                  actions.onSelectTrack(index);
-                  setTracksOpen(false);
+                  void actions.onSelectTrack(index).then((started) => {
+                    if (started) setTracksOpen(false);
+                  });
                 }}
               >
                 <ListItemText primary={`${item.number}. ${item.title}`} />
+                {pendingTrackIndex === index ? (
+                  <CircularProgress size={20} />
+                ) : mode === "playing" && viewTrack?.number === item.number ? (
+                  <PlayingIndicator size={20} />
+                ) : null}
               </ListItemButton>
               {index < viewTracks.length - 1 && <Divider />}
             </Box>

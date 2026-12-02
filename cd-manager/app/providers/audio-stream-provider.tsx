@@ -193,7 +193,10 @@ export const AudioStreamProvider = ({ children }: { children: ReactNode }) => {
       const ctx = audioCtxRef.current;
       const config = configRef.current;
       const splitter = splitterRef.current;
-      if (!ctx || !config || !splitter) return;
+      // Starting a BufferSource on a suspended context makes Chrome log the
+      // autoplay warning for every chunk. The stream keeps decoding, but no
+      // source is scheduled until the context is actually running.
+      if (!ctx || ctx.state !== "running" || !config || !splitter) return;
 
       const ch = channelData.length;
       const audioBuffer = ctx.createBuffer(ch, samplesDecoded, config.sampleRate);
@@ -218,7 +221,9 @@ export const AudioStreamProvider = ({ children }: { children: ReactNode }) => {
       const config = configRef.current;
       const gain = playbackGainRef.current;
       const eqInput = eqInputRef.current;
-      if (!ctx || !config || !gain || !eqInput) return;
+      if (!ctx || ctx.state !== "running" || !config || !gain || !eqInput) {
+        return;
+      }
 
       const ch = channelData.length;
       const audioBuffer = ctx.createBuffer(ch, samplesDecoded, config.sampleRate);
@@ -277,15 +282,21 @@ export const AudioStreamProvider = ({ children }: { children: ReactNode }) => {
         return;
       }
 
-      // Binary FLAC data — always decode and feed the audio graph
+      // Binary FLAC data — always decode to keep the streaming decoder in
+      // sync, even while the audio context is suspended.
       const decoder = decoderRef.current;
-      if (!decoder || !audioCtxRef.current) return;
+      if (!decoder) return;
 
       const { channelData, samplesDecoded } = await decoder.decode(
         new Uint8Array(ev.data),
       );
 
       if (samplesDecoded === 0) return;
+
+      // Do not schedule anything until the context is actually running;
+      // otherwise Chrome logs the autoplay warning for every buffer.
+      const ctx = audioCtxRef.current;
+      if (!ctx || ctx.state !== "running") return;
 
       // When muted, feed the analyser directly (bypasses EQ/prebuffer)
       // so the visualisation stays in sync with the live amplifier output.
@@ -311,7 +322,7 @@ export const AudioStreamProvider = ({ children }: { children: ReactNode }) => {
 
         // Prebuffer complete — flush to playback
         prebufferingRef.current = false;
-        nextPlaybackTimeRef.current = audioCtxRef.current.currentTime;
+        nextPlaybackTimeRef.current = ctx.currentTime;
         for (const item of prebufferRef.current) {
           schedulePlayback(item.channelData, item.samplesDecoded);
         }
@@ -349,6 +360,36 @@ export const AudioStreamProvider = ({ children }: { children: ReactNode }) => {
       audioCtxRef.current?.close();
     };
   }, [connect]);
+
+  // Browsers keep the AudioContext suspended until a user gesture. Resume it
+  // on the first interaction so the analyser and playback can run. This is
+  // separate from creating the context, which happens when the stream config
+  // arrives, so the media-session widget is ready before the first click.
+  useEffect(() => {
+    const resume = (event: Event) => {
+      // Synthetic clicks do not grant user activation; resuming from them
+      // would only reproduce the autoplay warning.
+      if (!event.isTrusted) return;
+
+      const ctx = audioCtxRef.current;
+      if (ctx && ctx.state !== "running") {
+        void ctx.resume().catch(() => {});
+      }
+    };
+
+    window.addEventListener("pointerdown", resume, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("keydown", resume, true);
+    window.addEventListener("click", resume, true);
+
+    return () => {
+      window.removeEventListener("pointerdown", resume, { capture: true });
+      window.removeEventListener("keydown", resume, true);
+      window.removeEventListener("click", resume, true);
+    };
+  }, []);
 
   // Handle iOS Safari "interrupted" state (tab switch, screen lock, phone call).
   useEffect(() => {

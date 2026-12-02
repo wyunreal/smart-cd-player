@@ -17,8 +17,12 @@ struct IrSignal
 struct IrSendRequest
 {
     IrSignal signal;
-    bool pending;
-    bool result;
+    uint32_t id;
+};
+
+struct IrSendResult
+{
+    uint32_t id;
 };
 
 class IrRemoteControl
@@ -45,8 +49,8 @@ private:
     static char irCommandKey[15 + 1]; // Prefferences keys max length for nvs is 15 characters
 
     static QueueHandle_t irSendQueue;
-    static SemaphoreHandle_t irSendDone;
-    static bool lastSendResult;
+    static QueueHandle_t irSendDoneQueue;
+    static uint32_t nextSendId;
 
     static void irSendTask(void *param);
     static void executeIrSend(const IrSignal &signal);

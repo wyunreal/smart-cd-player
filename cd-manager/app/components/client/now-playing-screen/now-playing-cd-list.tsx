@@ -4,9 +4,11 @@ import { DataRepositoryContext } from "@/app/providers/data-repository";
 import type { VirtualSlot } from "@/lib/virtual-slots";
 import { getPlayDiscOrder } from "@/api/player-remote/command-factory";
 import { CloseIcon } from "@/app/icons";
+import usePendingAction from "@/app/hooks/use-pending-action";
 import {
   alpha,
   Box,
+  CircularProgress,
   Drawer,
   IconButton,
   Typography,
@@ -49,6 +51,10 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
   const isCurrentPlaying =
     (currentMode === "playing" || currentMode === "paused") &&
     commandDisplayState?.disc != null;
+  const { pendingKey, run } = usePendingAction();
+  const pendingSlotNumber = pendingKey?.startsWith("slot:")
+    ? Number(pendingKey.slice("slot:".length))
+    : null;
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const selectedItemRef = useRef<HTMLDivElement | null>(null);
@@ -109,7 +115,7 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
   }, [currentSlot, visibleSlots]);
 
   const handlePlay = useCallback(
-    async (slot: VirtualSlot) => {
+    (slot: VirtualSlot) => {
       // Close the drawer immediately on tap; playback continues in the
       // background even if the IR request takes time.
       onClose?.();
@@ -120,15 +126,17 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
       const sequence = getPlayDiscOrder(slot.slot);
       if (!client.canExecuteSequence(sequence)) return;
 
-      try {
-        await client.sendOrder(sequence);
-        const newLastPlayed = [...lastPlayedSlots];
-        newLastPlayed[slot.playerIndex] = slot.slot;
-        setLastPlayedSlots(newLastPlayed);
-        setSelectedVirtualNumber(slot.number);
-      } catch (e) {
-        console.error("Failed to play CD from now playing list", e);
-      }
+      void run(`slot:${slot.number}`, async () => {
+        try {
+          await client.sendOrder(sequence);
+          const newLastPlayed = [...lastPlayedSlots];
+          newLastPlayed[slot.playerIndex] = slot.slot;
+          setLastPlayedSlots(newLastPlayed);
+          setSelectedVirtualNumber(slot.number);
+        } catch (e) {
+          console.error("Failed to play CD from now playing list", e);
+        }
+      });
     },
     [
       irRemoteClients,
@@ -136,6 +144,7 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
       setLastPlayedSlots,
       setSelectedVirtualNumber,
       onClose,
+      run,
     ],
   );
 
@@ -196,6 +205,7 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
             !isPlayerOff &&
             (client?.canExecuteSequence(getPlayDiscOrder(slot.slot)) ?? false);
           const isCurrent = currentSlot?.number === slot.number;
+          const isPending = pendingSlotNumber === slot.number;
 
           const meta = [
             `${cd.tracks.length} ${
@@ -282,9 +292,14 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
                     <IconButton
                       onClick={(event) => {
                         event.stopPropagation();
-                        void handlePlay(slot);
+                        handlePlay(slot);
                       }}
-                      aria-label={`Play ${getCdTitle(slot)}`}
+                      disabled={isPending}
+                      aria-label={
+                        isPending
+                          ? `Starting ${getCdTitle(slot)}`
+                          : `Play ${getCdTitle(slot)}`
+                      }
                       size="small"
                       sx={{
                         position: "absolute",
@@ -304,7 +319,11 @@ const CdListContent = ({ onClose }: { onClose?: () => void }) => {
                         },
                       }}
                     >
-                      <PlayArrowRounded fontSize="small" />
+                      {isPending ? (
+                        <CircularProgress size={20} />
+                      ) : (
+                        <PlayArrowRounded fontSize="small" />
+                      )}
                     </IconButton>
                   )}
                 </Box>

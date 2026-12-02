@@ -43,7 +43,9 @@ void Controller::registerWebHandlers(AsyncWebServer &server)
 
     server.on("/commands", HTTP_GET, [](AsyncWebServerRequest *request) {
         char responseBuffer[WEB_SERVER_MESSAGE_MAX_LEN + 1];
-        DynamicJsonDocument responseContent(1024);
+        // The full command list exceeds 1 KB; use the same capacity as the
+        // WebSocket response so every learned command is returned.
+        DynamicJsonDocument responseContent(WEB_SERVER_MESSAGE_MAX_LEN + 1);
         Controller::instance().getAllRecordedIrCommands(responseContent);
         serializeJson(responseContent, responseBuffer, WEB_SERVER_MESSAGE_MAX_LEN);
         request->send(200, "application/json", responseBuffer);

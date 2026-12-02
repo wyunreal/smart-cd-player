@@ -17,6 +17,12 @@
 #define IR_RECEIVE_PIN 15
 #define IR_SEND_PIN 4
 
+// The IR handler must never block the web server forever. A normal Sony
+// command completes in a few hundred milliseconds; 1 s leaves margin while
+// staying below the 3 s HTTP timeout used by cd-manager.
+#define IR_SEND_QUEUE_TIMEOUT_MS 100
+#define IR_SEND_DONE_TIMEOUT_MS 1000
+
 #define COMMAND_HANDLER_KEY "handler"
 #define COMMAND_REQUEST_ID_KEY "requestId"
 #define COMMAND_CLIENT_ID_KEY "clientId"

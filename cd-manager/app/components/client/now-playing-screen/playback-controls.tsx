@@ -2,6 +2,7 @@
 
 import {
   Box,
+  CircularProgress,
   IconButton,
   LinearProgress,
   Slider,
@@ -9,7 +10,7 @@ import {
   useTheme,
 } from "@mui/material";
 import { alpha, type Theme } from "@mui/material/styles";
-import type { DisplayMode } from "@/api/types";
+import { PlayerCommand, type DisplayMode } from "@/api/types";
 import {
   PauseIcon,
   PlayArrowIcon,
@@ -115,6 +116,10 @@ const PlaybackControls = ({
 }: PlaybackControlsProps) => {
   const theme = useTheme();
   const accent = theme.palette.primary.main;
+
+  const isCommandPending = (command: PlayerCommand) =>
+    capabilities.pendingCommand === command;
+  const isCommandBusy = capabilities.isPlaybackPending;
 
   const isPlaying = mode === "playing";
   const isPowered = mode !== "off";
@@ -229,7 +234,11 @@ const PlaybackControls = ({
           <IconButton
             onClick={actions.onTogglePower}
             disabled={!capabilities.canTogglePower}
-            aria-label={isPowered ? "Power off" : "Power on"}
+            aria-label={
+              capabilities.isPowering
+                ? "Changing player power"
+                : "Toggle all players"
+            }
             sx={{
               ...iconColorSx(
                 theme,
@@ -238,7 +247,11 @@ const PlaybackControls = ({
               ...utilityButtonSx,
             }}
           >
-            <PowerSettingsNewIcon sx={{ fontSize: 20 }} />
+            {capabilities.isPowering ? (
+              <CircularProgress size={20} />
+            ) : (
+              <PowerSettingsNewIcon sx={{ fontSize: 20 }} />
+            )}
           </IconButton>
 
           <IconButton
@@ -254,14 +267,20 @@ const PlaybackControls = ({
 
           <IconButton
             onClick={actions.onPrevious}
-            disabled={!capabilities.canGoPrevious}
+            disabled={!capabilities.canGoPrevious || isCommandBusy}
             aria-label="Previous track"
             sx={{
               ...iconColorSx(theme, theme.palette.text.primary),
               ...transportButtonSx,
             }}
           >
-            <SkipPreviousIcon sx={{ fontSize: { xs: 22, sm: 26, lg: 30 } }} />
+            {isCommandPending(PlayerCommand.PreviousTrack) ? (
+              <CircularProgress size={24} />
+            ) : (
+              <SkipPreviousIcon
+                sx={{ fontSize: { xs: 22, sm: 26, lg: 30 } }}
+              />
+            )}
           </IconButton>
         </Box>
 
@@ -274,7 +293,7 @@ const PlaybackControls = ({
         >
           <IconButton
             onClick={actions.onTogglePlay}
-            disabled={!capabilities.canTogglePlay}
+            disabled={!capabilities.canTogglePlay || isCommandBusy}
             aria-label={isPlaying ? "Pause" : "Play"}
             sx={{
               ...iconColorSx(theme, accent),
@@ -301,7 +320,11 @@ const PlaybackControls = ({
               },
             }}
           >
-            {isPlaying ? (
+            {isCommandPending(
+              isPlaying ? PlayerCommand.Pause : PlayerCommand.Play,
+            ) ? (
+              <CircularProgress size={32} />
+            ) : isPlaying ? (
               <PauseIcon sx={{ fontSize: { xs: 28, sm: 32 } }} />
             ) : (
               <PlayArrowIcon sx={{ fontSize: { xs: 32, sm: 36 }, ml: "3px" }} />
@@ -320,14 +343,18 @@ const PlaybackControls = ({
         >
           <IconButton
             onClick={actions.onNext}
-            disabled={!capabilities.canGoNext}
+            disabled={!capabilities.canGoNext || isCommandBusy}
             aria-label="Next track"
             sx={{
               ...iconColorSx(theme, theme.palette.text.primary),
               ...transportButtonSx,
             }}
           >
-            <SkipNextIcon sx={{ fontSize: { xs: 22, sm: 26, lg: 30 } }} />
+            {isCommandPending(PlayerCommand.NextTrack) ? (
+              <CircularProgress size={24} />
+            ) : (
+              <SkipNextIcon sx={{ fontSize: { xs: 22, sm: 26, lg: 30 } }} />
+            )}
           </IconButton>
 
           <IconButton

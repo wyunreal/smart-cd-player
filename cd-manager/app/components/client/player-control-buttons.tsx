@@ -1,11 +1,9 @@
 "use client";
 
-import { IconButton, useMediaQuery } from "@mui/material";
+import { CircularProgress, IconButton, useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { useCallback, useContext, useState } from "react";
 import { DataRepositoryContext } from "@/app/providers/data-repository";
-import { PlayerCommand } from "@/api/types";
-import { sendPowerToAllPlayers } from "@/api/player-remote/client";
 import {
   PowerSettingsNewIcon,
   SearchOutlinedIcon,
@@ -15,11 +13,11 @@ import ResponsiveDialog from "./dialog/responsive-dialog";
 import SearchSlotForm from "@/app/forms/search-slot";
 import NowPlaying from "./now-playing";
 import TransportButtons from "./transport-buttons";
+import usePlayerPower from "@/app/hooks/use-player-power";
 
 const PlayerControlButtons = () => {
   const {
     focusedPlayer,
-    irRemoteClients,
     visibleSlots,
     setSelectedVirtualNumber,
     nowPlayingPlayer,
@@ -32,15 +30,8 @@ const PlayerControlButtons = () => {
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const [searchOpen, setSearchOpen] = useState(false);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
-
-  // Power is a master switch: it is sent to every player that has an IR
-  // client supporting the toggle, not only the focused one.
-  const canTogglePower = irRemoteClients.some(
-    (client) => client?.isCommandSupported(PlayerCommand.PowerSwitch) ?? false,
-  );
-  const handleTogglePower = useCallback(() => {
-    void sendPowerToAllPlayers(irRemoteClients);
-  }, [irRemoteClients]);
+  const { canTogglePower, isPowering, togglePower, powerDialog } =
+    usePlayerPower();
 
   const handleSlotSelect = useCallback(
     (virtualNumber: number) => {
@@ -63,10 +54,17 @@ const PlayerControlButtons = () => {
         displayState={displayState}
       />
       <IconButton
-        onClick={handleTogglePower}
+        onClick={() => {
+          void togglePower();
+        }}
         disabled={!canTogglePower}
+        aria-label={isPowering ? "Changing player power" : "Toggle all players"}
       >
-        <PowerSettingsNewIcon />
+        {isPowering ? (
+          <CircularProgress size={24} />
+        ) : (
+          <PowerSettingsNewIcon />
+        )}
       </IconButton>
       {isMobile && (
         <IconButton onClick={() => setNowPlayingOpen(true)}>
@@ -98,6 +96,7 @@ const PlayerControlButtons = () => {
           displayState={nowPlayingDisplayState}
         />
       </ResponsiveDialog>
+      {powerDialog}
     </>
   );
 };

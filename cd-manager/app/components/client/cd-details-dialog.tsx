@@ -2,7 +2,7 @@
 import {
   alpha,
   Box,
-  Collapse,
+  CircularProgress,
   Divider,
   IconButton,
   List,
@@ -18,12 +18,16 @@ import { DataRepositoryContext } from "@/app/providers/data-repository";
 import { useContext } from "react";
 import { PlayCircleOutlineOutlinedIcon } from "@/app/icons";
 import Album from "./album";
+import PlayingIndicator from "./playing-indicator";
 
 type CdDetailsDialogProps = {
   cdId: number | null;
   onDialogClosed: () => void;
   onTrackPlayClick?: (trackIndex: number) => void;
   isTrackPlaySupported?: (trackNumber: number) => boolean;
+  isPlaybackPending?: boolean;
+  pendingTrackNumber?: number | null;
+  playingTrackNumber?: number | null;
 };
 
 const CdDetailsDialog = ({
@@ -31,6 +35,9 @@ const CdDetailsDialog = ({
   onDialogClosed,
   onTrackPlayClick,
   isTrackPlaySupported = () => true,
+  isPlaybackPending = false,
+  pendingTrackNumber = null,
+  playingTrackNumber = null,
 }: CdDetailsDialogProps) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -98,42 +105,59 @@ const CdDetailsDialog = ({
                 >
                   <Box m={2}>
                     <List>
-                      {cd.tracks.map((track, index) => (
-                        <div key={index}>
-                          <ListItem
-                            sx={{ paddingX: 0, alignItems: "flex-start" }}
-                          >
-                            {onTrackPlayClick && (
-                              <Collapse
-                                in={isTrackPlaySupported(index + 1)}
-                                orientation="horizontal"
-                              >
+                      {cd.tracks.map((track, index) => {
+                        const trackNumber = index + 1;
+                        const isPending = pendingTrackNumber === trackNumber;
+                        const isPlaying = playingTrackNumber === trackNumber;
+
+                        return (
+                          <div key={index}>
+                            <ListItem
+                              sx={{ paddingX: 0, alignItems: "flex-start" }}
+                            >
+                              {onTrackPlayClick && (
                                 <IconButton
                                   color="primary"
                                   sx={{
                                     mr: isMobile ? 0 : 2,
                                   }}
                                   onClick={() => onTrackPlayClick(index)}
-                                  disabled={!isTrackPlaySupported(index + 1)}
+                                  disabled={
+                                    !isTrackPlaySupported(trackNumber) ||
+                                    isPlaybackPending
+                                  }
+                                  aria-label={
+                                    isPending
+                                      ? `Starting track ${trackNumber}`
+                                      : isPlaying
+                                        ? `Track ${trackNumber} is playing`
+                                        : `Play track ${trackNumber}`
+                                  }
                                 >
-                                  <PlayCircleOutlineOutlinedIcon />
+                                  {isPending ? (
+                                    <CircularProgress size={24} />
+                                  ) : isPlaying ? (
+                                    <PlayingIndicator size={24} />
+                                  ) : (
+                                    <PlayCircleOutlineOutlinedIcon />
+                                  )}
                                 </IconButton>
-                              </Collapse>
-                            )}
-                            <ListItemText sx={{ my: "8px" }}>
-                              <Box
-                                sx={{ display: "flex", alignItems: "start" }}
-                              >
-                                <Typography sx={{ minWidth: "32px" }}>
-                                  {index + 1}.
-                                </Typography>
-                                <Typography>{track.title}</Typography>
-                              </Box>
-                            </ListItemText>
-                          </ListItem>
-                          <Divider />
-                        </div>
-                      ))}
+                              )}
+                              <ListItemText sx={{ my: "8px" }}>
+                                <Box
+                                  sx={{ display: "flex", alignItems: "start" }}
+                                >
+                                  <Typography sx={{ minWidth: "32px" }}>
+                                    {trackNumber}.
+                                  </Typography>
+                                  <Typography>{track.title}</Typography>
+                                </Box>
+                              </ListItemText>
+                            </ListItem>
+                            <Divider />
+                          </div>
+                        );
+                      })}
                     </List>
                   </Box>
                 </Box>

@@ -10,12 +10,10 @@ import {
 } from "react";
 import { PlayerCommand, type DisplayState } from "@/api/types";
 import { getPlayTrackOrder } from "@/api/player-remote/command-factory";
-import {
-  sendPowerToAllPlayers,
-  type IrCommandSequenceItem,
-} from "@/api/player-remote/client";
 import { DataRepositoryContext, type PlayerSlot } from "@/app/providers/data-repository";
 import useAudioStream from "@/app/hooks/use-audio-stream";
+import usePendingAction from "@/app/hooks/use-pending-action";
+import usePlayerPower from "@/app/hooks/use-player-power";
 import { getPlayerStreamId } from "@/lib/display";
 import {
   getTrackForDisc,
@@ -80,6 +78,15 @@ const NowPlayingConnected = () => {
     volume,
     setVolume,
   } = useAudioStream();
+  const { canTogglePower, isPowering, togglePower, powerDialog } =
+    usePlayerPower();
+  const { pendingKey, run } = usePendingAction();
+  const pendingCommand = pendingKey?.startsWith("command:")
+    ? (Number(pendingKey.slice("command:".length)) as PlayerCommand)
+    : null;
+  const pendingTrackIndex = pendingKey?.startsWith("track:")
+    ? Number(pendingKey.slice("track:".length))
+    : null;
 
   const displayState = commandDisplayState;
   const playerIndex = commandPlayer;
@@ -148,24 +155,18 @@ const NowPlayingConnected = () => {
   const currentRemoteClient =
     playerIndex !== null ? irRemoteClients[playerIndex - 1] ?? null : null;
 
-  const sendSequence = useCallback(
-    async (sequence: IrCommandSequenceItem[]) => {
-      if (!currentRemoteClient) return;
-      try {
-        await currentRemoteClient.sendOrder(sequence);
-      } catch (error) {
-        console.error("Failed to send command", error);
-      }
-    },
-    [currentRemoteClient],
-  );
-
   const sendCommand = useCallback(
     (command: PlayerCommand) => {
       if (!currentRemoteClient?.isCommandSupported(command)) return;
-      void sendSequence([{ command, delayAfterMs: 0 }]);
+      void run(`command:${command}`, async () => {
+        try {
+          await currentRemoteClient.sendOrder([{ command, delayAfterMs: 0 }]);
+        } catch (error) {
+          console.error("Failed to send command", error);
+        }
+      });
     },
-    [currentRemoteClient, sendSequence],
+    [currentRemoteClient, run],
   );
 
   const isPlaying = displayState?.mode === "playing";
@@ -187,9 +188,6 @@ const NowPlayingConnected = () => {
     (isPlaying
       ? isCommandSupported(PlayerCommand.Pause)
       : isCommandSupported(PlayerCommand.Play));
-  const canTogglePower = irRemoteClients.some(
-    (client) => client?.isCommandSupported(PlayerCommand.PowerSwitch) ?? false,
-  );
   const canGoPrevious =
     !isOff &&
     isCommandSupported(PlayerCommand.PreviousTrack) &&
@@ -213,23 +211,31 @@ const NowPlayingConnected = () => {
   }, [isOff, sendCommand]);
 
   const handleTogglePower = useCallback(() => {
-    void sendPowerToAllPlayers(irRemoteClients);
-  }, [irRemoteClients]);
+    void togglePower();
+  }, [togglePower]);
 
   const handleSelectTrack = useCallback(
-    (index: number) => {
+    (index: number): Promise<boolean> => {
       if (!currentRemoteClient || index < 0 || index >= discTracks.length) {
-        return;
+        return Promise.resolve(false);
       }
 
       // The player expects the position within the disc, not the continuous
       // Discogs track number of multi-disc releases.
       const sequence = getPlayTrackOrder(index + 1);
-      if (!currentRemoteClient.canExecuteSequence(sequence)) return;
+      if (!currentRemoteClient.canExecuteSequence(sequence)) {
+        return Promise.resolve(false);
+      }
 
-      void sendSequence(sequence);
+      return run(`track:${index}`, async () => {
+        try {
+          await currentRemoteClient.sendOrder(sequence);
+        } catch (error) {
+          console.error("Failed to send command", error);
+        }
+      });
     },
-    [currentRemoteClient, discTracks.length, sendSequence],
+    [currentRemoteClient, discTracks.length, run],
   );
 
   const albumArt =
@@ -272,6 +278,7 @@ const NowPlayingConnected = () => {
     mode: displayState?.mode ?? "off",
     volume,
     muted,
+    pendingTrackIndex,
   };
 
   const actions: NowPlayingActions = {
@@ -289,6 +296,9 @@ const NowPlayingConnected = () => {
   const capabilities: NowPlayingCapabilities = {
     canTogglePlay,
     canTogglePower,
+    isPowering,
+    pendingCommand,
+    isPlaybackPending: pendingKey !== null || isPowering,
     canGoPrevious,
     canGoNext,
     canSeek: false,
@@ -298,29 +308,40 @@ const NowPlayingConnected = () => {
 
   if (!displayLoaded) {
     return (
-      <Box sx={{ display: "grid", placeItems: "center", minHeight: "60vh" }}>
-        <CircularProgress />
-      </Box>
+      <>
+        {powerDialog}
+        <Box
+          sx={{ display: "grid", placeItems: "center", minHeight: "60vh" }}
+        >
+          <CircularProgress />
+        </Box>
+      </>
     );
   }
 
   const message = buildErrorMessage(displayState, playerIndex, streamId);
   if (message) {
     return (
-      <Box sx={{ py: 2, px: { xs: 2.5, sm: 4, lg: 4 } }}>
-        <Alert severity="error" variant="outlined">
-          {message}
-        </Alert>
-      </Box>
+      <>
+        {powerDialog}
+        <Box sx={{ py: 2, px: { xs: 2.5, sm: 4, lg: 4 } }}>
+          <Alert severity="error" variant="outlined">
+            {message}
+          </Alert>
+        </Box>
+      </>
     );
   }
 
   return (
-    <NowPlayingView
-      data={data}
-      actions={actions}
-      capabilities={capabilities}
-    />
+    <>
+      <NowPlayingView
+        data={data}
+        actions={actions}
+        capabilities={capabilities}
+      />
+      {powerDialog}
+    </>
   );
 };
 

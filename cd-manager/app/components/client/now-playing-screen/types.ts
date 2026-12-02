@@ -1,4 +1,4 @@
-import type { DisplayMode } from "@/api/types";
+import type { DisplayMode, PlayerCommand } from "@/api/types";
 
 export type NowPlayingAlbumView = {
   title: string;
@@ -37,11 +37,19 @@ export type NowPlayingViewData = {
   mode: DisplayMode;
   volume: number;
   muted: boolean;
+  /** Index in `tracks` whose play command is currently in flight. */
+  pendingTrackIndex: number | null;
 };
 
 export type NowPlayingCapabilities = {
   canTogglePlay: boolean;
   canTogglePower: boolean;
+  /** True while the master power command is being prepared and sent. */
+  isPowering: boolean;
+  /** IR command whose sequence is currently in flight, if any. */
+  pendingCommand: PlayerCommand | null;
+  /** True while any transport or track sequence is in flight. */
+  isPlaybackPending: boolean;
   canGoPrevious: boolean;
   canGoNext: boolean;
   canSeek: boolean;
@@ -56,7 +64,8 @@ export type NowPlayingActions = {
   onSeek: (seconds: number) => void;
   onVolumeChange: (volume: number) => void;
   onToggleMute: () => void;
-  onSelectTrack: (index: number) => void;
+  /** Resolves true when the play sequence finished, false if it was skipped. */
+  onSelectTrack: (index: number) => Promise<boolean>;
   onTogglePower: () => void;
 };
 

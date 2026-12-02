@@ -2,7 +2,14 @@
 "use client";
 
 import { VirtualSlot } from "@/lib/virtual-slots";
-import { alpha, Box, IconButton, Typography, useTheme } from "@mui/material";
+import {
+  alpha,
+  Box,
+  CircularProgress,
+  IconButton,
+  Typography,
+  useTheme,
+} from "@mui/material";
 import React, { useEffect, useState } from "react";
 import Carousel from "./carousel";
 import { PlayArrowRounded } from "@mui/icons-material";
@@ -26,6 +33,8 @@ const PlayerSlots = ({
   containerWidth,
   selectedIndex,
   isPlayDiskButtonVisible,
+  isPlaybackPending,
+  pendingAlbumSlotNumber,
   handleSelectedSlotChange,
   handleAlbumPlay,
 }: {
@@ -33,6 +42,8 @@ const PlayerSlots = ({
   containerWidth: number;
   selectedIndex: number;
   isPlayDiskButtonVisible: boolean;
+  isPlaybackPending: boolean;
+  pendingAlbumSlotNumber: number | null;
   handleSelectedSlotChange: (index: number) => void;
   handleAlbumPlay: () => void;
 }) => {
@@ -76,6 +87,7 @@ const PlayerSlots = ({
       }}
       renderItem={(item, i, containerWidth, itemDimensions, selected) => {
         const isSelected = selected === item.index;
+        const isPlayPending = pendingAlbumSlotNumber === item.number;
 
         return (
           <Box
@@ -124,6 +136,10 @@ const PlayerSlots = ({
                 {isSelected && isPlayDiskButtonVisible && (
                   <IconButton
                     onClick={() => handleAlbumPlay()}
+                    disabled={isPlaybackPending}
+                    aria-label={
+                      isPlayPending ? "Starting playback" : "Play album"
+                    }
                     sx={{
                       position: "absolute",
                       right: isMobile ? "50%" : "24px",
@@ -142,7 +158,11 @@ const PlayerSlots = ({
                       },
                     }}
                   >
-                    <PlayArrowRounded fontSize="large" />
+                    {isPlayPending ? (
+                      <CircularProgress size={35} />
+                    ) : (
+                      <PlayArrowRounded fontSize="large" />
+                    )}
                   </IconButton>
                 )}
               </div>

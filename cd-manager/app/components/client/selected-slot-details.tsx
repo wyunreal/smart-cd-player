@@ -10,7 +10,7 @@ import {
   alpha,
   Box,
   Button,
-  Collapse,
+  CircularProgress,
   Divider,
   IconButton,
   List,
@@ -22,8 +22,10 @@ import {
 } from "@mui/material";
 import HorizontalScroll from "./horizontal-scroll";
 import useResizeObserver from "@/app/hooks/use-resize-observer";
+import { DataRepositoryContext } from "@/app/providers/data-repository";
 import CdDetailsDialog from "./cd-details-dialog";
-import { useState } from "react";
+import PlayingIndicator from "./playing-indicator";
+import { useContext, useState } from "react";
 
 const TrackColumn = ({
   tracks,
@@ -31,12 +33,18 @@ const TrackColumn = ({
   isMobile,
   onTrackPlay,
   isTrackPlaySupported,
+  isPlaybackPending,
+  pendingTrackNumber,
+  playingTrackNumber,
 }: {
   tracks: Track[];
   startIndex: number;
   isMobile: boolean;
   onTrackPlay: (trackNumber: number) => void;
   isTrackPlaySupported: (trackNumber: number) => boolean;
+  isPlaybackPending: boolean;
+  pendingTrackNumber: number | null;
+  playingTrackNumber: number | null;
 }) => (
   <div style={{ maxHeight: 0, minWidth: 0 }}>
     <List>
@@ -44,6 +52,8 @@ const TrackColumn = ({
       {tracks.map((track, index) => {
         const trackNumber = startIndex + index + 1;
         const supported = isTrackPlaySupported(trackNumber);
+        const isPending = pendingTrackNumber === trackNumber;
+        const isPlaying = playingTrackNumber === trackNumber;
 
         return (
           <div key={trackNumber}>
@@ -54,20 +64,29 @@ const TrackColumn = ({
                 alignItems: "flex-start",
               }}
             >
-              <Collapse in={supported} orientation="horizontal">
-                <IconButton
-                  sx={{
-                    mr: isMobile ? 0 : 1,
-                  }}
-                  onClick={() => supported && onTrackPlay(trackNumber)}
-                  disabled={!supported}
-                >
-                  <PlayCircleOutlineOutlinedIcon
-                    fontSize="small"
-                    color="primary"
-                  />
-                </IconButton>
-              </Collapse>
+              <IconButton
+                color="primary"
+                sx={{
+                  mr: isMobile ? 0 : 1,
+                }}
+                onClick={() => supported && onTrackPlay(trackNumber)}
+                disabled={!supported || isPlaybackPending}
+                aria-label={
+                  isPending
+                    ? `Starting track ${trackNumber}`
+                    : isPlaying
+                      ? `Track ${trackNumber} is playing`
+                      : `Play track ${trackNumber}`
+                }
+              >
+                {isPending ? (
+                  <CircularProgress size={20} />
+                ) : isPlaying ? (
+                  <PlayingIndicator size={20} />
+                ) : (
+                  <PlayCircleOutlineOutlinedIcon fontSize="small" />
+                )}
+              </IconButton>
               <ListItemText sx={{ my: "8px", minWidth: 0 }}>
                 <Box sx={{ display: "flex", alignItems: "start" }}>
                   <Typography variant="body2" sx={{ minWidth: "32px" }}>
@@ -92,6 +111,8 @@ const SelectedSlotDetails = ({
   onRelatedAlbumClick,
   onTrackPlay,
   isTrackPlaySupported = () => true,
+  isPlaybackPending = false,
+  pendingTrackNumber = null,
 }: {
   slot: VirtualSlot;
   width: number;
@@ -99,9 +120,12 @@ const SelectedSlotDetails = ({
   onRelatedAlbumClick: (slot: VirtualSlot) => void;
   onTrackPlay: (trackNumber: number) => void;
   isTrackPlaySupported?: (trackNumber: number) => boolean;
+  isPlaybackPending?: boolean;
+  pendingTrackNumber?: number | null;
 }) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const { playerDisplayStates } = useContext(DataRepositoryContext);
 
   const [cdIdForTracksDialog, setCdIdForTracksDialog] = useState<number | null>(
     null,
@@ -109,6 +133,12 @@ const SelectedSlotDetails = ({
 
   const isHorizontalLayout = width >= 617;
   const cdTracks = slot.cd?.tracks ?? [];
+  const slotDisplayState = playerDisplayStates[slot.playerRemoteIndex] ?? null;
+  const playingTrackNumber =
+    slotDisplayState?.mode === "playing" &&
+    slotDisplayState.disc === slot.slot
+      ? (slotDisplayState.track ?? null)
+      : null;
   const isTwoColumnTracks = isHorizontalLayout && width >= 1400;
   const tracksPerColumn = isTwoColumnTracks
     ? Math.ceil(cdTracks.length / 2)
@@ -281,6 +311,9 @@ const SelectedSlotDetails = ({
                         isMobile={isMobile}
                         onTrackPlay={onTrackPlay}
                         isTrackPlaySupported={isTrackPlaySupported}
+                        isPlaybackPending={isPlaybackPending}
+                        pendingTrackNumber={pendingTrackNumber}
+                        playingTrackNumber={playingTrackNumber}
                       />
                     ))}
                   </Box>
@@ -320,6 +353,9 @@ const SelectedSlotDetails = ({
                 onTrackPlay(trackIndex + 1);
               }}
               isTrackPlaySupported={isTrackPlaySupported}
+              isPlaybackPending={isPlaybackPending}
+              pendingTrackNumber={pendingTrackNumber}
+              playingTrackNumber={playingTrackNumber}
             />
           </Box>
         </Box>

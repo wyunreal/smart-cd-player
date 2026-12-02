@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, IconButton } from "@mui/material";
+import { Box, CircularProgress, IconButton } from "@mui/material";
 import { useCallback, useContext, useMemo } from "react";
 import { DataRepositoryContext, type PlayerSlot } from "@/app/providers/data-repository";
 import { DisplayState, PlayerCommand } from "@/api/types";
@@ -13,7 +13,10 @@ import {
   VolumeOffIcon,
 } from "@/app/icons";
 import useAudioStream from "@/app/hooks/use-audio-stream";
+import usePendingAction from "@/app/hooks/use-pending-action";
 import EqualizerButton from "@/app/components/client/equalizer-button";
+
+const commandKey = (command: PlayerCommand) => `command:${command}`;
 
 type TransportButtonsProps = {
   /** Player the buttons control. Defaults to the command player. */
@@ -36,6 +39,8 @@ const TransportButtons = ({
   const displayState =
     displayStateProp !== undefined ? displayStateProp : commandDisplayState;
   const { muted, toggleMute, ready: audioReady } = useAudioStream();
+  const { pendingKey, run } = usePendingAction();
+  const isBusy = pendingKey !== null;
 
   const isPlaying = displayState?.mode === "playing";
   const isOff = displayState?.mode === "off";
@@ -56,15 +61,17 @@ const TransportButtons = ({
     playerIndex !== null ? irRemoteClients[playerIndex - 1] : null;
 
   const sendCommand = useCallback(
-    async (command: PlayerCommand) => {
+    (command: PlayerCommand) => {
       if (!currentRemoteClient) return;
-      try {
-        await currentRemoteClient.sendOrder([{ command, delayAfterMs: 0 }]);
-      } catch (e) {
-        console.error("Failed to send command", e);
-      }
+      void run(commandKey(command), async () => {
+        try {
+          await currentRemoteClient.sendOrder([{ command, delayAfterMs: 0 }]);
+        } catch (e) {
+          console.error("Failed to send command", e);
+        }
+      });
     },
-    [currentRemoteClient],
+    [currentRemoteClient, run],
   );
 
   const isCommandSupported = useCallback(
@@ -78,30 +85,56 @@ const TransportButtons = ({
     <Box sx={{ display: "flex", justifyContent: "center", gap: 0.5 }}>
       <IconButton
         onClick={() => sendCommand(PlayerCommand.PreviousTrack)}
-        disabled={isOff || !isCommandSupported(PlayerCommand.PreviousTrack) || isFirstTrack}
+        disabled={
+          isBusy ||
+          isOff ||
+          !isCommandSupported(PlayerCommand.PreviousTrack) ||
+          isFirstTrack
+        }
       >
-        <SkipPreviousIcon />
+        {pendingKey === commandKey(PlayerCommand.PreviousTrack) ? (
+          <CircularProgress size={24} />
+        ) : (
+          <SkipPreviousIcon />
+        )}
       </IconButton>
       {isPlaying ? (
         <IconButton
           onClick={() => sendCommand(PlayerCommand.Pause)}
-          disabled={isOff || !isCommandSupported(PlayerCommand.Pause)}
+          disabled={isBusy || isOff || !isCommandSupported(PlayerCommand.Pause)}
         >
-          <PauseIcon />
+          {pendingKey === commandKey(PlayerCommand.Pause) ? (
+            <CircularProgress size={24} />
+          ) : (
+            <PauseIcon />
+          )}
         </IconButton>
       ) : (
         <IconButton
           onClick={() => sendCommand(PlayerCommand.Play)}
-          disabled={isOff || !isCommandSupported(PlayerCommand.Play)}
+          disabled={isBusy || isOff || !isCommandSupported(PlayerCommand.Play)}
         >
-          <PlayArrowIcon />
+          {pendingKey === commandKey(PlayerCommand.Play) ? (
+            <CircularProgress size={24} />
+          ) : (
+            <PlayArrowIcon />
+          )}
         </IconButton>
       )}
       <IconButton
         onClick={() => sendCommand(PlayerCommand.NextTrack)}
-        disabled={isOff || !isCommandSupported(PlayerCommand.NextTrack) || isLastTrack}
+        disabled={
+          isBusy ||
+          isOff ||
+          !isCommandSupported(PlayerCommand.NextTrack) ||
+          isLastTrack
+        }
       >
-        <SkipNextIcon />
+        {pendingKey === commandKey(PlayerCommand.NextTrack) ? (
+          <CircularProgress size={24} />
+        ) : (
+          <SkipNextIcon />
+        )}
       </IconButton>
       <IconButton
         onClick={toggleMute}

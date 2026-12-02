@@ -36,6 +36,16 @@ import React, {
   useState,
 } from "react";
 
+const requestDisplayStreams = async (): Promise<
+  Record<string, DisplayState>
+> => {
+  const response = await fetch("/api/display", { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`Display request failed with HTTP ${response.status}.`);
+  }
+  return normalizeDisplayResponse(await response.json());
+};
+
 export type PlayerDefinitionsProps = {
   playerDefinitions: PlayerDefinition[] | null;
   getPlayerDefinitionsByStatus: (isActive: boolean) => PlayerDefinition[];
@@ -93,6 +103,11 @@ export type LastPlayedStateProps = {
 export type DisplayStateProps = {
   /** True once the first /display response has been processed. */
   displayLoaded: boolean;
+  /**
+   * Fresh /display snapshot used by stateful actions such as master power.
+   * It is not debounced: callers see errors and missing streams immediately.
+   */
+  readDisplaySnapshot: () => Promise<Record<string, DisplayState>>;
   /** Display reading of the focused player. */
   displayState: DisplayState | null;
   /** Display readings indexed by player remoteIndex. */
@@ -137,6 +152,7 @@ export const DataRepositoryContext = createContext<DataRepositoryContextProps>({
   lastPlayedSlots: [null, null, null],
   setLastPlayedSlots: () => {},
   displayLoaded: false,
+  readDisplaySnapshot: async () => ({}),
   displayState: null,
   playerDisplayStates: {},
   nowPlayingPlayer: null,
@@ -238,7 +254,7 @@ export const DataRepositoryProvider = ({
     const scheduleRetry = (index: number, client: IrRemoteClient) => {
       // `attempts` is incremented before scheduling, so the first retry is
       // 1 s, then 2 s, 4 s, and 5 s thereafter. The remote must reconnect
-      // quickly when it returns; there is no cached list to fall back to.
+      // quickly when it returns; a failed read has no valid cache to use.
       const attempt = Math.max(0, (attempts.get(index) ?? 0) - 1);
       const delay = Math.min(5_000, 1_000 * 2 ** attempt);
       const jitter = Math.floor(Math.random() * 250);
@@ -284,7 +300,7 @@ export const DataRepositoryProvider = ({
       scheduleRetry(index, client);
     };
 
-    const retryFailed = () => {
+    const refreshClients = () => {
       if (cancelled) return;
       if (
         typeof document !== "undefined" &&
@@ -294,9 +310,8 @@ export const DataRepositoryProvider = ({
       }
       for (const { index, client } of activeClients) {
         if (inFlight.has(index) || retryTimers.has(index)) continue;
-        // If this client was already initialized successfully, a focus event
-        // should not trigger another command-list request.
-        if (!attempts.has(index)) continue;
+        // init() is cache-first: this only hits the device when the one-hour
+        // command cache is missing, expired or was cleared.
         void initClient(index, client);
       }
     };
@@ -306,11 +321,11 @@ export const DataRepositoryProvider = ({
     }
 
     if (typeof window !== "undefined") {
-      window.addEventListener("online", retryFailed);
-      window.addEventListener("focus", retryFailed);
+      window.addEventListener("online", refreshClients);
+      window.addEventListener("focus", refreshClients);
     }
     if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", retryFailed);
+      document.addEventListener("visibilitychange", refreshClients);
     }
 
     return () => {
@@ -318,11 +333,11 @@ export const DataRepositoryProvider = ({
       for (const timer of retryTimers.values()) clearTimeout(timer);
       retryTimers.clear();
       if (typeof window !== "undefined") {
-        window.removeEventListener("online", retryFailed);
-        window.removeEventListener("focus", retryFailed);
+        window.removeEventListener("online", refreshClients);
+        window.removeEventListener("focus", refreshClients);
       }
       if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", retryFailed);
+        document.removeEventListener("visibilitychange", refreshClients);
       }
     };
   }, [playerDefinitions]);
@@ -494,6 +509,16 @@ export const DataRepositoryProvider = ({
     [configuredStreamIds],
   );
 
+  const readDisplaySnapshot = useCallback(async () => {
+    if (isMockDisplay) {
+      return displayStreams;
+    }
+
+    const next = await requestDisplayStreams();
+    applyDisplayStreams(next);
+    return next;
+  }, [isMockDisplay, displayStreams, applyDisplayStreams]);
+
   useEffect(() => {
     if (!isMockDisplay) return;
 
@@ -528,10 +553,9 @@ export const DataRepositoryProvider = ({
     if (isMockDisplay) return;
 
     const fetchDisplay = () => {
-      fetch("/api/display", { cache: "no-store" })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: unknown) => {
-          applyDisplayStreams(data ? normalizeDisplayResponse(data) : {});
+      requestDisplayStreams()
+        .then((streams) => {
+          applyDisplayStreams(streams);
           setDisplayLoaded(true);
         })
         .catch(() => {
@@ -623,6 +647,7 @@ export const DataRepositoryProvider = ({
         lastPlayedSlots,
         setLastPlayedSlots,
         displayLoaded,
+        readDisplaySnapshot,
         displayState,
         playerDisplayStates,
         nowPlayingPlayer,
